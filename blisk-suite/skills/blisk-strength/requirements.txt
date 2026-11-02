@@ -1,0 +1,13 @@
+# blisk-strength 依赖
+
+# 运行链路：numpy / scipy / gmsh（必需）+ CalculiX ccx（非 pip，见 INSTALL.md 第 2 节）
+# 共享内核 blisk-fe-core 与本技能一起部署（放同级目录，或设 BLISK_FE_CORE）
+
+numpy>=1.24                 # 后处理、节点集运算（必需）
+scipy>=1.9                  # 只用 scipy.spatial.cKDTree（周期面节点配对，必需）
+gmsh>=4.11                  # 官方 wheel 自带 OCC；建扇区、划 C3D10、设周期面（必需）
+
+python-docx>=1.1            # Word 报告（--out-docx 才需要）
+lxml>=4.9                   # Word 报告（python-docx 依赖链）
+
+# 不需要：meshio（5.3.5 无 frd 读取器，内核自写解析）、matplotlib（报告不含插图）

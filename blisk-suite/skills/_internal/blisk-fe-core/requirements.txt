@@ -1,0 +1,5 @@
+# blisk-fe-core 运行依赖
+# 非 pip 依赖：CalculiX ccx（见 INSTALL.md 第二节）
+numpy>=1.24
+scipy>=1.9        # 只用 scipy.spatial.cKDTree（周期面节点配对）
+gmsh>=4.11        # 官方 wheel 自带 OCC；用 OCC 建环、切扇区、设周期面

@@ -1,0 +1,15 @@
+# 默认文本文件按自动换行处理；以下为二进制/大几何文件，禁止 EOL 转换与文本 diff
+* text=auto
+*.step -text -diff
+*.stp  -text -diff
+*.docx binary
+*.doc   binary
+*.pdf   binary
+*.exe   binary
+*.dll   binary
+*.zip   binary
+*.7z    binary
+*.png   binary
+*.jpg   binary
+*.gif   binary
+*.npy   binary

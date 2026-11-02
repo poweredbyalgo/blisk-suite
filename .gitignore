@@ -1,0 +1,28 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 求解/建模中间文件（报告目录只保留最终产物）
+blisk-suite/reports/_work/
+*_selftest/
+*.cvg
+*.sta
+*.12d
+*.frd
+*.dat
+*.inp
+*.out
+spooles.out
+*.msh
+*.vtu
+*.log
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+~$*

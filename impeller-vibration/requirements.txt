@@ -1,0 +1,11 @@
+# 离心叶轮振动计算 skill 依赖
+# 安装：pip install -r requirements.txt
+# 最小可用（只做计算 + 生成 markdown 报告）：
+#   pip install numpy
+
+numpy>=1.24                 # 核心计算，必需
+PyMuPDF>=1.24.11,<2.0       # 工程图 PDF 解析（import fitz）；2.x 会拖 onnxruntime，勿装
+olefile>=0.46               # 读 NX .prt（OLE2 容器）；只走图纸/默认参数可不装
+python-docx>=1.1            # Word 报告（--out-docx）
+lxml>=4.9                   # Word 报告（python-docx 依赖链）
+matplotlib>=3.7             # Word 报告插图（--out-docx 未加 --no-figs）
