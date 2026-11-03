@@ -228,7 +228,7 @@
     this.bandLevels = 0;             // 0=连续，>0=等值线分层数
     this.sectorCount = 1;
     this.showWire = false;
-    this.spin = true;
+    this.spin = false;   // 默认不自转，避免干扰观察；需要时勾选"自转"
     this.smooth = false;
     this.projection = true;          // 透视/正交（预留）
     this.cam = { az: 0.75, el: 0.50, dist: 100, fov: 0.62,
