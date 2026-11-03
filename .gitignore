@@ -6,7 +6,7 @@ __pycache__/
 venv/
 
 # 求解/建模中间文件（报告目录只保留最终产物）
-blisk-suite/reports/_work/
+reports/_work/
 *_selftest/
 *.cvg
 *.sta

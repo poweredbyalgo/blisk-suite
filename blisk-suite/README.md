@@ -13,11 +13,18 @@ blisk-suite\
 │   └── _internal\
 │       └── blisk-fe-core\           # ✗ 不暴露：共享内核（只被上面两个技能调用）
 ├── env\ccx\bin\                     # CalculiX 2.23（ccx.exe + 9 个运行期 DLL，约 39 MB）
-├── samples\turbine_blisk.step       # 样例几何（32 叶涡轮叶盘，mm，10.7 MB）
-└── reports\
-    ├── strength\                    # 强度报告产出（本包自带的样例结果）
-    └── vibration\                   # 振动报告产出
+└── samples\turbine_blisk.step       # 样例几何（32 叶涡轮叶盘，mm，10.7 MB）
+
+<工作区>\
+├── blisk-suite\                     # 本交付包（技能/内核/样例/求解器）
+├── blisk-viewer\                    # 独立结果展示前端（第 5 节）
+└── reports\                         # ★ 报告输出目录：与 blisk-suite 平级，不放进交付包
+    ├── strength\                    #   强度报告（md/docx/figs）
+    └── vibration\                   #   振动报告（md/docx/json/figs）
 ```
+
+**报告不要写进技能目录**：技能只负责算和写文件，输出路径由 `--out/--out-docx/--json` 指定；
+仓库里的样例报告统一放在 `<工作区>\reports\`，技能目录内不保留任何运行产物。
 
 结果展示前端 `blisk-viewer\` 与本文件夹**平级**（布局 `<工作区>\{blisk-suite, blisk-viewer}`）：
 它不依赖本包的 Python 代码，技能只把网格/场量/图表数据 `POST /api/push` 给它，见第 5 节。
@@ -71,18 +78,18 @@ py -3.11 skills\blisk-vibration\scripts\run.py selftest             # 26 项，�
 # conv_lc 会再建一套 2 mm 网格做评定值的网格敏感性对照（报告多一张对照表，多约 3 min）
 py -3.11 skills\blisk-strength\scripts\run.py analyze ^
   --step samples\turbine_blisk.step --set lc=0.003 --set conv_lc=0.002 ^
-  --out reports\strength\strength_turbine_blisk.md ^
-  --out-docx reports\strength\strength_turbine_blisk.docx ^
-  --workdir reports\_work\strength
+  --out ..\reports\strength\strength_turbine_blisk.md ^
+  --out-docx ..\reports\strength\strength_turbine_blisk.docx ^
+  --workdir ..\reports\_work\strength
 
 # 振动：转速 0 / 15000 / 17250 r/min，节径 0..4（EO 为必填项，示例给 28 / 36 → 有效节径 4）
 py -3.11 skills\blisk-vibration\scripts\run.py analyze ^
   --step samples\turbine_blisk.step --set lc=0.003 ^
   --eo-up 28 --eo-down 36 --nd-max 4 ^
-  --out reports\vibration\vibration_turbine_blisk.md ^
-  --out-docx reports\vibration\vibration_turbine_blisk.docx ^
-  --json reports\vibration\vibration_turbine_blisk.json ^
-  --workdir reports\_work\vibration
+  --out ..\reports\vibration\vibration_turbine_blisk.md ^
+  --out-docx ..\reports\vibration\vibration_turbine_blisk.docx ^
+  --json ..\reports\vibration\vibration_turbine_blisk.json ^
+  --workdir ..\reports\_work\vibration
 ```
 
 - 给了 `--step` 就**用真实叶身实体**参与求解：几何从 STEP 实测（叶片数、轴孔/轮缘半径、厚度
@@ -99,7 +106,7 @@ py -3.11 ..\blisk-viewer\server.py --port 8123 --open
 
 # 2) 跑技能时把中间/结果数据推给它；不写 --viewer 就只出报告
 py -3.11 skills\blisk-strength\scripts\run.py analyze --step samples\turbine_blisk.step `
-  --set lc=0.003 --set conv_lc=0.002 --out-docx reports\strength\strength_turbine_blisk.docx `
+  --set lc=0.003 --set conv_lc=0.002 --out-docx ..\reports\strength\strength_turbine_blisk.docx `
   --viewer http://127.0.0.1:8123
 ```
 

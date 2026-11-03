@@ -25,6 +25,16 @@ def _mm(x, n=3):
     return "—" if x is None else "%.*f" % (n, x * 1e3)
 
 
+def _path(p) -> str:
+    """只留路径末两级（`…\\samples\\turbine_blisk.step`）：整条绝对路径是
+    不可断的长串，会把两端对齐的整行字距拉开，且对读者没有信息增量。"""
+    raw = str(p or "")
+    seg = [s for s in raw.replace("\\", "/").split("/") if s]
+    if len(seg) <= 2:
+        return raw
+    return "…\\" + "\\".join(seg[-2:])
+
+
 def _g(x, n=4):
     if x is None:
         return "—"
@@ -79,10 +89,12 @@ def blocks(result) -> list:
 
     blk = [{"type": "title", "text": "涡轮叶盘强度分析报告"},
            {"type": "subtitle",
-            "text": "材料 %s ｜ 额定 %g r/min ｜ 扇区 %d×%.3g° ｜ %s ｜ 生成 %s"
+            "text": "材料 %s ｜ 额定 %g r/min ｜ 1/%d 扇区（%g°）"
                     % (mat["name"], float(par["rpm_rated"]), geo.n_sectors,
-                       geo.angle_deg,
-                       "STEP 真实几何" if step_mode else "参数化扇区", stamp)}]
+                       geo.angle_deg)},
+           {"type": "subtitle",
+            "text": "%s ｜ 生成 %s"
+                    % ("STEP 真实几何" if step_mode else "参数化扇区", stamp)}]
 
     # ---------------- 结论摘要 ----------------
     worst = None
@@ -161,7 +173,7 @@ def blocks(result) -> list:
                             "（叶片数 %d）。实测：轴孔半径 %s mm、轮缘半径 %s mm、"
                             "叶尖半径 %s mm、轴向厚度 %s mm；叶身角向跨度 %.2f°，"
                             "节距 %.2f°。叶身与轮盘均为实体，交界面处共节点。"
-                    % (sinfo.get("step_path", ""), geo.n_sectors,
+                    % (_path(sinfo.get("step_path")), geo.n_sectors,
                        int(par["n_blades"]), _mm(geo.r_in), _mm(geo.r_out),
                        _mm(sinfo.get("r_tip")), _mm(geo.height),
                        float(sinfo.get("blade_span_deg", 0.0)),
@@ -181,7 +193,7 @@ def blocks(result) -> list:
                        _mm(geo.r_in), _mm(geo.r_out), _mm(geo.height), tenon_txt)})
     blk.append({"type": "table", "caption": "输入参数清单（含来源与置信度）",
                 "headers": ["字段", "取值", "单位", "来源", "置信度"],
-                "ratio": [3.2, 2.2, 1.6, 3.0, 1.2], "rows": par.rows()})
+                "ratio": [3.0, 2.8, 1.2, 2.6, 1.2], "rows": par.rows()})
 
     defaults = par.defaulting()
     if defaults:
@@ -325,7 +337,7 @@ def blocks(result) -> list:
                             if step_mode else
                             ["代号", "工况", "σ_vm max", "—", "σ_vm 轴孔带",
                              "σ_vm 轮缘带", "σ_vm 榫头", "σθ 轴孔", "u_r 榫头顶/轮缘"]),
-                "ratio": [0.8, 2.2, 1.3, 1.35, 1.25, 1.2, 1.2, 1.1, 1.3],
+                "ratio": [1.0, 2.2, 1.3, 1.45, 1.3, 1.15, 1.15, 1.0, 1.2],
                 "rows": rows})
     blk.append({"type": "body",
                 "text": "单位：应力 MPa，位移 mm。σ_vm 为 von Mises 等效应力；"
@@ -335,12 +347,12 @@ def blocks(result) -> list:
                            "随网格加密单调增大，**不参与评定**；评定值取该带以外，"
                            "“σ_vm 轮缘带 / σ_vm 叶身”两栏也已扣除该带。"
                            if step_mode else "")})
-    _f = _fig("stress", "%s %s 的 von Mises 应力云图（4 个扇区复制，仅用于形态展示，"
-                        "峰值量值见表 4）" % ("S3", "超转离心"))
+    _f = _fig("stress", "S3 超转离心工况的 von Mises 应力云图（4 个扇区复制，"
+                        "仅用于形态展示，峰值量值见表 4）", width=5.6)
     if _f:
         blk.append(_f)
-    _f = _fig("disp", "S3 超转离心 的径向位移 u_r 云图（4 个扇区复制；"
-                      "正=向外，负=向内）")
+    _f = _fig("disp", "S3 超转离心工况的径向位移 u_r 云图（4 个扇区复制；"
+                      "正=向外，负=向内）", width=5.6)
     if _f:
         blk.append(_f)
     ref_keys = [b["key"] for b in blk if b["type"] == "figure"
@@ -411,7 +423,7 @@ def blocks(result) -> list:
                          "通过" if row["ok"] else "不通过", row.get("note", "")])
     blk.append({"type": "table", "caption": "逐工况强度评定",
                 "headers": ["代号", "工况", "σ_vm max", "许用", "裕度", "判定", "依据"],
-                "ratio": [0.7, 2.2, 1.2, 1.2, 1.2, 1.0, 3.4], "rows": rows})
+                "ratio": [1.0, 2.2, 1.2, 1.2, 1.2, 1.0, 3.1], "rows": rows})
     if result["thermal"]:
         blk.append({"type": "body", "text": "温度场已计入，材料性能按常温取值，未做高温折减。"})
     else:

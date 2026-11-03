@@ -11,8 +11,12 @@ blisk-suite\                          ← 整个文件夹即交付物（除全�
 ├── skills\blisk-vibration\           ★ 暴露给用户
 ├── skills\_internal\blisk-fe-core\   ✗ 内部技能，不暴露
 ├── env\ccx\bin\                      CalculiX 2.23（ccx.exe + 9 DLL，约 39 MB）
-├── samples\turbine_blisk.step        样例几何（10.7 MB）
-└── reports\{strength,vibration}\     两份实测报告
+└── samples\turbine_blisk.step        样例几何（10.7 MB）
+
+<工作区>\
+├── blisk-suite\                      交付包（不含任何运行产物）
+├── blisk-viewer\                     独立前端
+└── reports\{strength,vibration}\     ★ 报告输出（与交付包平级，不放回包内）
 ```
 
 三层分工（沿用已批准的三段式）：
@@ -97,7 +101,7 @@ blisk-suite\                          ← 整个文件夹即交付物（除全�
 
 ## 4 样例几何实测结果
 
-（详见 `reports\strength\` 与 `reports\vibration\` 下的 markdown / Word 报告）
+（详见工作区 `..\reports\strength\` 与 `..\reports\vibration\` 下的 markdown / Word 报告）
 
 ### 4.1 强度（主网格 `lc = 3 mm`，GH4169，15 000 r/min，1.15 超转，无温度场）
 
@@ -180,8 +184,8 @@ bullet、第 5 节末的对照网格表、第 6 节告警与第 7 节限制；�
 | 内核自检 | `py -3.11 skills\_internal\blisk-fe-core\scripts\run_selftest.py` | 22 项 / 0 项不通过 / 104.7 s |
 | 强度自检 | `py -3.11 skills\blisk-strength\scripts\run.py selftest` | 21 项 / 失败 0 / 28.3 s |
 | 振动自检 | `py -3.11 skills\blisk-vibration\scripts\run.py selftest` | 26 项 / 失败 0 / 118.9 s |
-| 强度报告 | `… run.py analyze --step samples\turbine_blisk.step --set lc=0.003 --set conv_lc=0.002 --out reports\strength\strength_turbine_blisk.md --out-docx …docx` | 结论"降级使用"，853.7 MPa / 裕度 5.1%，对照网格 1 230.4 MPa |
-| 振动报告 | `… run.py analyze --step samples\turbine_blisk.step --set lc=0.003 --eo-up 28 --eo-down 36 --out reports\vibration\vibration_turbine_blisk.md --out-docx … --json …` | 结论"不通过"，最小 FSM 3.86%，带内共振 14 442 r/min |
+| 强度报告 | `… run.py analyze --step samples\turbine_blisk.step --set lc=0.003 --set conv_lc=0.002 --out ..\reports\strength\strength_turbine_blisk.md --out-docx …docx` | 结论"降级使用"，853.7 MPa / 裕度 5.1%，对照网格 1 230.4 MPa |
+| 振动报告 | `… run.py analyze --step samples\turbine_blisk.step --set lc=0.003 --eo-up 28 --eo-down 36 --out ..\reports\vibration\vibration_turbine_blisk.md --out-docx … --json …` | 结论"不通过"，最小 FSM 3.86%，带内共振 14 442 r/min |
 
 验收检查项（逐条人工核对，非自动断言）：
 
@@ -206,7 +210,7 @@ bullet、第 5 节末的对照网格表、第 6 节告警与第 7 节限制；�
   + 拉 `/api/state`，两边唯一耦合是 JSON 契约（`blisk-viewer\README.md`）。
 - **三维**：只上传一个扇区几何，前端按 `uRot` 绕 z 轴复制成整盘（`drawArrays` 每扇区一次）；
   显示模式有 σ_vm / u_r / |u| / 半径 r，配 5 种色标、等值线分层、平滑着色、网格线、扇区剖切、
-  自动旋转；`MAX/MIN` 标记随视角投影到极值节点，拾取框给出坐标/节点号。
+  自动旋转（默认关，勾选「自转」才转）；`MAX/MIN` 标记随视角投影到极值节点，拾取框给出坐标/节点号。
 - **信息密度**：左栏结论等级 + 工况/场量/色标策略（评定峰值、P1–P99、全范围、全工况统一）
   + 当前指标 + 模型信息；中栏三维 HUD；右栏坎贝尔图（模态分支 + EO 射线 + 工作带 + 交点）、
   FSM 条形图、各工况应力柱状图、汇总表、共振交点表。振动页 3D 按半径着色，工况列表列出
@@ -249,3 +253,29 @@ py -3.11 ..\blisk-viewer\server.py --port 8123 --open
 
 - `blisk-viewer\data\` 是运行期缓存（推送兜底落盘），已加入 `.gitignore`。
 - 本轮临时脚本、截图、`reports\_work` 已清理，仓库只保留最终 md/docx/json/figs。
+
+### 7.5 Word 版式修复与报告目录迁移（第三轮）
+
+用 WPS 把两份 docx 逐页导出 PDF/PNG 目检后，修掉下列问题（`docx_card.py` / `plots.py` /
+两个 `report.py` / `params.py` 同步修改，已有两份报告已按新规则回补）：
+
+| 问题（目检所见） | 根因 | 修法 |
+|---|---|---|
+| 标题两个数字且不一致（`2 1 对象与输入条件`） | 模板 `Heading 1` 样式自带 `numPr numId=2`（decimal `%1`），与正文手写章号叠加 | 标题段落加 `numId=0` 关闭自动编号（`h1/h2`），章号只由文本决定，与 markdown 一致 |
+| 列项字母跨全篇递增到 `ab)` | `列项` 样式全篇共用 `numId=4`（lowerLetter `%1)`） | 每章新建 `<w:num>`（复用 abstract 4 + `lvlOverride/startOverride=1`），该章列项显式指向它，回到 `a)` |
+| 正文长路径行字距被拉开 | `Normal` 是两端对齐，`C:\…\turbine_blisk.step` 不可断 | 正文/列项显式左对齐；正文路径只留末两级 `…\samples\turbine_blisk.step`，表格只留文件名 |
+| 图题"`S3 超转离心 的`"、题注双空格 | 字符串拼接多空格；题注 `"  "` | 图题补"工况"；题注号与题名之间改一个全角空格（与 md 一致） |
+| 副标题在"真实几/何"处折行 | 一行塞了材料+转速+扇区+几何+时间 | 拆成两行副标题（参数行 / 几何+时间行），`%.3g` 改 `%g`（11.2°→11.25°） |
+| 参数表列太窄，路径/来源换行难看 | `ratio` 偏窄；来源重复文件名 | 加宽"取值/字段"列；来源改"STEP 实测"、"不适用（实体）"；取值只显示文件名 |
+| 应力云图几乎全紫/全蓝 | 自动量程被叶根奇异带拉到 3000+ MPa | 色标上限取 P99 + `PowerNorm(gamma=0.45)`（仅显示），色标注明饱和 |
+| 图与题注间空一大截、图片被拉高 | 3D 图 PNG 四周白边 + `图片格式` 是 1.5 倍行距 | `mesh_png` 保存后裁掉纯白边；图片段落行距改 1.0；插图宽度 5.6 in 并按其长宽比重设高度 |
+| FSM 条形图小裕度项被压成一条线 | 个别项 FSM 到 785%，线性坐标拉满量程 | 横轴截断到 100%（或 4 倍下限），截断柱在柱内标真值并加"→" |
+| 柱状图"许用/下限"标注压住柱顶数字 | 标注在右侧 | 移到左侧坐标轴边 |
+
+**目录迁移**：报告输出从交付包内 `blisk-suite\reports\` 移到与 `blisk-suite` 平级的
+工作区 `reports\`（`README` / `PROGRESS` / `blisk-viewer\README` 里的命令改用 `..\reports\…`，
+`.gitignore` 的忽略规则同步改为 `reports/_work/`）；技能只按 `--out/--out-docx/--json`
+写文件，包内不保留任何运行产物。
+
+**复核**：两份 docx 用 WPS 导出 PDF（强度 8 页、振动 8 页）逐页看：无重复章号、列项每章
+从 `a)` 起、正文不拉字距、题注单空格、图与题注紧贴；页数比修复前少 1 页（空白减少）。

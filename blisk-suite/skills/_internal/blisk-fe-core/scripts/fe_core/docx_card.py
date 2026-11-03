@@ -96,6 +96,7 @@ class Card:
         self._tbl = 0
         self._fig = 0
         self._bookmark = 1
+        self._bullet_num = None      # 本章「列项」列表的 numId（换章时重建）
         if title:
             self.title(title)
 
@@ -160,6 +161,55 @@ class Card:
         base, _, sub = spec.partition("|")
         p.add_run(base if not sub else "%s_%s" % (base, sub))
 
+    # ---------- 编号 ----------
+    @staticmethod
+    def _set_numbering(p, num_id: int, ilvl: int = 0):
+        """段落级 numPr：`num_id=0` 表示"本条不编号"，可压掉样式自带的自动编号。"""
+        numPr = p._p.get_or_add_pPr().get_or_add_numPr()
+        numPr.get_or_add_ilvl().val = ilvl
+        numPr.get_or_add_numId().val = num_id
+
+    def _new_bullet_num(self):
+        """新建 `<w:num>`：复用「列项」的 abstractNum，但 level0 从 a) 重新起编。
+
+        模板里「列项」样式自带 `numId=4`（lowerLetter `%1)`），全篇共用一个列表，
+        直接套样式会从 a) 一路排到 ab)。这里给每章一个独立的 `<w:num>`，
+        用 `lvlOverride/startOverride=1` 把字母表重新拉回起点。
+        """
+        try:
+            numbering = self.doc.part.numbering_part.element
+        except Exception:
+            return None
+        abstract_id = "4"
+        style = self.avail.get(S_BULLET)
+        style_num = None
+        if style is not None:
+            ppr = style.element.find(qn("w:pPr"))
+            numpr = None if ppr is None else ppr.find(qn("w:numPr"))
+            if numpr is not None:
+                el = numpr.find(qn("w:numId"))
+                if el is not None:
+                    style_num = el.get(qn("w:val"))
+        for n in numbering.findall(qn("w:num")):
+            if n.get(qn("w:numId")) == style_num:
+                a = n.find(qn("w:abstractNumId"))
+                if a is not None:
+                    abstract_id = a.get(qn("w:val"))
+                break
+        used = []
+        for n in numbering.findall(qn("w:num")):
+            try:
+                used.append(int(n.get(qn("w:numId"))))
+            except (TypeError, ValueError):
+                pass
+        new_id = max(used + [0]) + 1
+        numbering.append(parse_xml(
+            '<w:num xmlns:w="%s" w:numId="%d">'
+            '<w:abstractNumId w:val="%s"/>'
+            '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>'
+            '</w:num>' % (NS_W, new_id, abstract_id)))
+        return new_id
+
     # ---------- 基础块 ----------
     def title(self, text: str):
         return self._para(text, S_TITLE, "Normal")
@@ -170,17 +220,37 @@ class Card:
         return p
 
     def h1(self, text: str):
-        return self._para(text, S_H1, "normal")
+        """一级标题：模板 Heading 1 自带 numPr（numId=2，decimal `%1`），会与正文
+        手写的章号"1 对象…"叠成"2 1 对象…"；这里用段落级 `numId=0` 关掉自动编号，
+        编号只由调用方给的标题文本决定（与 markdown 一致）。"""
+        p = self._para(text, S_H1, "normal")
+        self._set_numbering(p, 0)
+        self._bullet_num = None          # 换章 → 列表字母重新从 a) 起编
+        return p
 
     def h2(self, text: str):
-        return self._para(text, S_H2, "normal")
+        """二级标题：同理关掉模板 Heading 2 的 `%1.%2` 自动编号。"""
+        p = self._para(text, S_H2, "normal")
+        self._set_numbering(p, 0, 1)
+        return p
 
     def body(self, text: str):
-        return self._para(text, S_BODY, "Normal")
+        """正文段：显式左对齐。模板 Normal 是两端对齐（jc=both），遇到
+        `C:\\…\\turbine_blisk.step` 这类不可断的长路径会把整行字距拉开。"""
+        p = self._para(text, S_BODY, "Normal")
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        return p
 
     def bullet(self, text: str):
-        return self._para("· " + text if not self.avail.get(S_BULLET) else text,
-                          S_BULLET, S_BODY)
+        p = self._para(text if self.avail.get(S_BULLET) else "· " + text,
+                       S_BULLET, S_BODY)
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        if self.avail.get(S_BULLET):
+            if self._bullet_num is None:
+                self._bullet_num = self._new_bullet_num()
+            if self._bullet_num:
+                self._set_numbering(p, self._bullet_num)
+        return p
 
     def page_break(self):
         from docx.enum.text import WD_BREAK
@@ -198,6 +268,7 @@ class Card:
             p.style = st
         p.add_run(label + "：").bold = True
         self._runs(p, text)
+        p.paragraph_format.first_line_indent = 0     # 表格里不需要正文首行缩进
         cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
         return t
 
@@ -323,7 +394,7 @@ class Card:
             p._p.append(r)
         p._p.append(parse_xml(
             '<w:bookmarkEnd xmlns:w="%s" w:id="%d"/>' % (NS_W, bid)))
-        p.add_run("  " + text)
+        p.add_run("\u3000" + text)          # 图/表号与题名之间用全角空格（与 md 一致）
         return n, bid
 
     # ---------- 插图 ----------
@@ -343,6 +414,7 @@ class Card:
             p.paragraph_format.space_before = 0
             p.paragraph_format.space_after = 0
         p.paragraph_format.keep_with_next = True
+        p.paragraph_format.line_spacing = 1.0      # 样式是 1.5 倍行距，会把图上下撑出空白
         p.add_run().add_picture(image_path, width=Inches(width_in))
         n, bid = (self.caption(caption, kind="图", keep_next=False)
                   if caption else (self._fig, None))
@@ -354,6 +426,7 @@ class Card:
         `items` 为 [(序号, 书签id), ...]；书签缺失时退化为纯文本序号。
         """
         p = self._para("", S_BODY, "Normal")
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
         p.add_run(before)
         for i, (n, bid) in enumerate(items):
             if i:

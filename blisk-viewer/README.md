@@ -30,7 +30,7 @@ py -3.11 blisk-viewer\server.py --port 8123 --open
 
 ```powershell
 py -3.11 skills\blisk-strength\scripts\run.py analyze --step samples\turbine_blisk.step `
-    --out reports\strength\strength_turbine_blisk.md --out-docx reports\strength\strength_turbine_blisk.docx `
+    --out ..\reports\strength\strength_turbine_blisk.md --out-docx ..\reports\strength\strength_turbine_blisk.docx `
     --viewer http://127.0.0.1:8123
 ```
 

@@ -172,14 +172,14 @@ class Inputs:
         from fe_core import stepmodel
         info = stepmodel.measure(path)
         self.step = info
-        src = "STEP 实测：%s" % os.path.basename(str(path))
+        src = "STEP 实测"          # 文件名单独在 step_file 一行，来源列不必重复
         for key, val in (("n_blades", info["n_blades"]), ("r_bore", info["r_bore"]),
                          ("r_rim", info["r_rim"]), ("height", info["height"])):
             self.set(key, val, src, "确定")
         self.set("has_tenon", False, src, "确定")
         for k in ("tenon_r_base", "tenon_r_top", "tenon_w_base", "tenon_w_top",
                   "tenon_height", "blade_mass", "blade_r_com"):
-            self.p[k].source = "不适用（STEP 叶身实体建模）"
+            self.p[k].source = "不适用（实体）"
             self.p[k].confidence = "确定"
         return info
 
@@ -303,16 +303,24 @@ class Inputs:
         """报告用的输入清单（字段、取值、单位、来源、置信度）。"""
         out = []
         for k, p in self.p.items():
+            unit = p.unit
             v = p.value
             if v is None:
                 txt = "—"
             elif isinstance(v, bool):
                 txt = "是" if v else "否"
             elif isinstance(v, float):
-                txt = "%.6g" % v
+                if unit == "m":                    # 长度统一按 mm 显示，与正文一致
+                    txt, unit = "%.4g" % (v * 1e3), "mm"
+                else:
+                    txt = "%.6g" % v
             else:
                 txt = str(v)
-            out.append([p.label, txt, p.unit, p.source, p.confidence])
+                if txt.lower().endswith((".step", ".stp")):
+                    txt = os.path.basename(txt.replace("\\", "/"))   # 表格放不下整条路径
+            if p.source.startswith("不适用"):     # 不参与本模型计算的字段不显示缺省值
+                txt, unit = "—", "—"
+            out.append([p.label, txt, unit, p.source, p.confidence])
         return out
 
     def defaulting(self) -> list:

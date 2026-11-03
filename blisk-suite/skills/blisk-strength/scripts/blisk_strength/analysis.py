@@ -74,18 +74,21 @@ def _export(bm, par, results, ev, conv, workdir, figdir, viewer_url, dump_dir, s
         secs = 4 if len(mesh["tris"]) * 4 < 26000 else 2
         if "vm" in f:
             name = "stress_%s.png" % ref.case.key.lower()
+            vals = viewer.align(f["vm"][2], f["vm"][1], frd.node_ids)
+            # 色标上限取 P99：自动量程会被叶根奇异带拉到 3000+ MPa，整张云图
+            # 压成一片紫红；用 P99 保住主要应力梯度的层次，超范围按饱和显示。
+            sv = sorted(v for v in vals if v is not None)
+            vmax = sv[max(0, int(0.99 * len(sv)) - 1)] if sv else None
             plots.mesh_png(os.path.join(figdir, name), mesh["nodes"], mesh["tris"],
-                           viewer.align(f["vm"][2], f["vm"][1], frd.node_ids),
-                           "%s %s von Mises（%d 扇区复制）"
-                           % (ref.case.key, ref.case.name, secs), "MPa",
+                           vals, "", "MPa", vmin=0.0, vmax=vmax, gamma=0.45,
                            sectors=secs, angle_deg=geo.angle_deg, elev=20, azim=-62)
             out["figures"]["stress"] = os.path.join(figdir, name)
         if "ur" in f:
             name = "disp_%s.png" % ref.case.key.lower()
             plots.mesh_png(os.path.join(figdir, name), mesh["nodes"], mesh["tris"],
                            viewer.align(f["ur"][2], f["ur"][1], frd.node_ids),
-                           "%s %s 径向位移 u_r" % (ref.case.key, ref.case.name), "mm",
-                           cmap="RdBu_r", sectors=secs, angle_deg=geo.angle_deg,
+                           "", "mm", cmap="RdBu_r", symmetric=True,
+                           sectors=secs, angle_deg=geo.angle_deg,
                            elev=20, azim=-62)
             out["figures"]["disp"] = os.path.join(figdir, name)
         if conv and conv.get("key"):

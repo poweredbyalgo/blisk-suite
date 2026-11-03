@@ -50,10 +50,14 @@ def mesh_png(path: str, nodes, tris, values, title: str, unit: str,
              vmin: float = None, vmax: float = None, cmap: str = "turbo",
              elev: float = 22.0, azim: float = -58.0,
              size=(6.6, 4.3), dpi: int = 170, sectors: int = 1,
-             angle_deg: float = 0.0) -> str:
+             angle_deg: float = 0.0, symmetric: bool = False,
+             gamma: float = 1.0) -> str:
     """三维网格云图。`nodes` 单位 mm，`tris` 为节点下标，`values` 逐节点。
 
     `sectors>1` 时按扇区角复制一圈（只用于"看形态"，不做定量）。
+    `vmin/vmax` 给定时色标截断（超范围饱和显示）；`symmetric=True` 用于有正负的
+    场量（径向位移），把色标摆成围绕 0 对称，避免 0 落在色带中间以外。
+    `gamma<1` 时对色标做幂次拉伸，让低应力区也能看出层次（只影响显示）。
     """
     plt = _setup()
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
@@ -80,10 +84,13 @@ def mesh_png(path: str, nodes, tris, values, title: str, unit: str,
     vmax = float(np.nanmax(val)) if vmax is None else vmax
     if not np.isfinite(vmin) or not np.isfinite(vmax) or vmax <= vmin:
         vmin, vmax = 0.0, 1.0
+    if symmetric:                              # 有正负的场量：色标以 0 为中心
+        m = max(abs(vmin), abs(vmax)) or 1.0
+        vmin, vmax = -m, m
 
     verts = pts[tri]                                   # (n_tri, 3, 3)
     fval = np.nanmean(val[tri], axis=1)
-    norm = colors.Normalize(vmin=vmin, vmax=vmax)
+    norm = _norm(vmin, vmax, gamma)
     face = mpl.colormaps[cmap](norm(np.nan_to_num(fval, nan=vmin)))
 
     fig = plt.figure(figsize=size, dpi=dpi)
@@ -104,9 +111,10 @@ def mesh_png(path: str, nodes, tris, values, title: str, unit: str,
         pass
     ax.view_init(elev=elev, azim=azim)
     ax.set_axis_off()
-    ax.set_title(title, fontsize=9.5, pad=2)
+    if title:                                  # 报告里图题由 Word 题注给出，图内不重复标题
+        ax.set_title(title, fontsize=9.5, pad=2)
 
-    sm = _sm(plt, cmap, vmin, vmax)
+    sm = _sm(plt, cmap, vmin, vmax, gamma)
     cb = fig.colorbar(sm, ax=ax, shrink=0.62, pad=0.02, aspect=18)
     cb.set_label(unit, fontsize=7.5)
     cb.ax.tick_params(labelsize=7)
@@ -114,13 +122,37 @@ def mesh_png(path: str, nodes, tris, values, title: str, unit: str,
     fig.tight_layout(pad=0.4)
     fig.savefig(path, dpi=dpi, bbox_inches="tight", facecolor="white")
     plt.close(fig)
+    _trim_white(path)
     return path
 
 
-def _sm(plt, cmap, vmin, vmax):
-    import matplotlib as mpl
+def _trim_white(path: str, pad: int = 6) -> str:
+    """裁掉 PNG 四周的纯白边（matplotlib 3D 轴会留下大片空白，
+    直接插进 Word 会让图与题注之间空出一大截）。"""
+    try:
+        from PIL import Image, ImageChops
+        im = Image.open(path).convert("RGB")
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        box = ImageChops.difference(im, bg).getbbox()
+        if box:
+            l, t, r, b = box
+            im.crop((max(0, l - pad), max(0, t - pad),
+                     min(im.width, r + pad), min(im.height, b + pad))).save(path)
+    except Exception:
+        pass
+    return path
+
+
+def _norm(vmin, vmax, gamma=1.0):
     from matplotlib import colors
-    sm = mpl.cm.ScalarMappable(norm=colors.Normalize(vmin=vmin, vmax=vmax),
+    if gamma and gamma != 1.0:
+        return colors.PowerNorm(gamma=float(gamma), vmin=vmin, vmax=vmax)
+    return colors.Normalize(vmin=vmin, vmax=vmax)
+
+
+def _sm(plt, cmap, vmin, vmax, gamma=1.0):
+    import matplotlib as mpl
+    sm = mpl.cm.ScalarMappable(norm=_norm(vmin, vmax, gamma),
                                cmap=mpl.colormaps[cmap])
     sm.set_array([])
     return sm
@@ -148,8 +180,9 @@ def bars_png(path: str, categories, series, ylabel: str, title: str,
                     ha="center", va="bottom", fontsize=6.8)
     if limit is not None:
         ax.axhline(limit, color="#c0392b", lw=1.0, ls="--")
-        ax.text(n - 0.5, limit, "许用/下限 %s" % (fmt % limit), color="#c0392b",
-                fontsize=7, ha="right", va="bottom")
+        # 标注放左侧：右侧会被最高的柱子及柱顶数字压住
+        ax.text(-0.42, limit, "许用/下限 %s" % (fmt % limit), color="#c0392b",
+                fontsize=7, ha="left", va="bottom")
     ax.set_xticks(x)
     ax.set_xticklabels(categories, fontsize=7.5)
     ax.set_ylabel(ylabel, fontsize=8)
@@ -253,12 +286,21 @@ def fsm_png(path: str, rows, limit: float, size=(6.6, 3.4), dpi: int = 170) -> s
     cols = ["#c0392b" if v < limit else "#2e86c1" for v in vals]
     fig, ax = plt.subplots(figsize=size, dpi=dpi)
     y = np.arange(len(rows))
-    ax.barh(y, vals, color=cols, height=0.66, edgecolor="white", linewidth=0.4)
-    for yi, v in zip(y, vals):
-        ax.text(v, yi, " %.2f%%" % v, va="center", fontsize=6.6)
+    # 个别项 FSM 会到几百 %（远离下限的"安全"项），线性坐标会把真正关心的
+    # 低裕度项压成一条线；这里截断到 100 %（或 4 倍下限），截断项标注真值。
+    cap = max(100.0, float(limit) * 4.0)
+    shown = [min(v, cap) for v in vals]
+    ax.barh(y, shown, color=cols, height=0.66, edgecolor="white", linewidth=0.4)
+    for yi, v, s in zip(y, vals, shown):
+        if v > cap:
+            ax.text(s * 0.985, yi, "%.0f%% →" % v, va="center", ha="right",
+                    fontsize=6.2, color="white", fontweight="bold")
+        else:
+            ax.text(v, yi, " %.2f%%" % v, va="center", fontsize=6.6)
     ax.axvline(limit, color="#7f8c8d", lw=1.0, ls="--")
     ax.text(limit, len(rows) - 0.35, "下限 %.1f%%" % limit, fontsize=7, color="#555",
             ha="left", va="top")
+    ax.set_xlim(0, cap)
     ax.set_yticks(y)
     ax.set_yticklabels(labels, fontsize=7)
     ax.invert_yaxis()

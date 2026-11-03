@@ -24,6 +24,15 @@ def _rpm(x, n=0):
     return "—" if x is None else "%.*f" % (n, x)
 
 
+def _path(p) -> str:
+    """只留路径末两级，避免整条绝对路径被两端对齐拉成大字距。"""
+    raw = str(p or "")
+    seg = [s for s in raw.replace("\\", "/").split("/") if s]
+    if len(seg) <= 2:
+        return raw
+    return "…\\" + "\\".join(seg[-2:])
+
+
 def _g(x, n=4):
     if x is None:
         return "—"
@@ -80,10 +89,11 @@ def blocks(result) -> list:
 
     blk = [{"type": "title", "text": "涡轮叶盘振动分析报告"},
            {"type": "subtitle",
-            "text": "材料 %s ｜ 额定 %g r/min ｜ 扇区 %d×%.3g° ｜ 节径 0..%d ｜ %s ｜ "
-                    "生成 %s"
-                    % (mat["name"], rated, geo.n_sectors, geo.angle_deg, nd_max,
-                       "STEP 真实几何" if step_mode else "参数化扇区", stamp)}]
+            "text": "材料 %s ｜ 额定 %g r/min ｜ 1/%d 扇区（%g°） ｜ 节径 0..%d"
+                    % (mat["name"], rated, geo.n_sectors, geo.angle_deg, nd_max)},
+           {"type": "subtitle",
+            "text": "%s ｜ 生成 %s"
+                    % ("STEP 真实几何" if step_mode else "参数化扇区", stamp)}]
 
     # ---------------- 结论摘要 ----------------
     blk.append({"type": "h1", "text": "结论摘要"})
@@ -141,7 +151,7 @@ def blocks(result) -> list:
                             "（叶片数 %d）。实测：轴孔半径 %g mm、轮缘半径 %g mm、"
                             "叶尖半径 %g mm、轴向厚度 %g mm；叶身角向跨度 %.2f°，"
                             "节距 %.2f°。叶身与轮盘均为实体，交界面处共节点。"
-                    % (sinfo.get("step_path", ""), geo.n_sectors,
+                    % (_path(sinfo.get("step_path")), geo.n_sectors,
                        int(par["n_blades"]), geo.r_in * 1e3, geo.r_out * 1e3,
                        (sinfo.get("r_tip") or 0.0) * 1e3, geo.height * 1e3,
                        float(sinfo.get("blade_span_deg", 0.0)),
@@ -162,7 +172,7 @@ def blocks(result) -> list:
                        geo.r_in * 1e3, geo.r_out * 1e3, geo.height * 1e3, tenon_txt)})
     blk.append({"type": "table", "caption": "输入参数清单（含来源与置信度）",
                 "headers": ["字段", "取值", "单位", "来源", "置信度"],
-                "ratio": [3.2, 2.4, 1.4, 2.8, 1.2], "rows": par.rows()})
+                "ratio": [3.0, 2.9, 1.2, 2.6, 1.2], "rows": par.rows()})
     defaults = par.defaulting()
     if defaults:
         head = defaults[:8]
@@ -303,7 +313,7 @@ def blocks(result) -> list:
     blk.append({"type": "table", "caption": "坎贝尔交点（EO 线与模态线，按交点转速升序）",
                 "headers": ["节径", "阶次", "f_n@额定 / Hz", "EO", "激励来源",
                             "交点转速/(r·min⁻¹)", "工作带内"],
-                "ratio": [0.8, 0.8, 1.8, 0.8, 2.2, 2.0, 1.2],
+                "ratio": [0.8, 0.8, 1.8, 0.8, 2.1, 1.9, 1.4],
                 "rows": rows})
     blk.append({"type": "body",
                 "text": "工作转速带为 %.0f~%.0f r/min（额定 ±%g%%）。仅列前 12 个交点，"
