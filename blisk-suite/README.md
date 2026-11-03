@@ -51,13 +51,13 @@ py -3.11 -m pip install -r skills\blisk-strength\requirements.txt -i https://pyp
 ## 3 自检（换机器后必须跑一次）
 
 ```powershell
-py -3.11 skills\_internal\blisk-fe-core\scripts\run_selftest.py     # 22 项，本机实测 104.7 s
-py -3.11 skills\blisk-strength\scripts\run.py selftest              # 21 项，本机实测 28.3 s
-py -3.11 skills\blisk-vibration\scripts\run.py selftest             # 26 项，本机实测 118.9 s
+py -3.11 skills\_internal\blisk-fe-core\scripts\run_selftest.py     # 22 项，40~105 s
+py -3.11 skills\blisk-strength\scripts\run.py selftest              # 21 项，13~28 s
+py -3.11 skills\blisk-vibration\scripts\run.py selftest             # 26 项，约 2 min
 ```
 
 每个都以 `失败 0 项` 结尾。只想查环境（不做求解，秒级）加 `--quick`。
-（耗时随机器负载波动，开发目录首轮为 46.5 / 13.2 / 115.0 s；判据与项数不变。）
+（耗时随机器负载波动：内核空载 40.3 s、与求解并行 104.7 s；判据与项数不变。）
 
 ## 4 跑样例几何（`samples\turbine_blisk.step`）
 

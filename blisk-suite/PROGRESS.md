@@ -36,14 +36,14 @@ blisk-suite\                          ← 整个文件夹即交付物（除全�
 
 ## 2 自检状态（换机器/换 ccx 构建后必须复现）
 
-| 自检 | 项数 | 耗时（本机 2026-11-03 复测） | 结果 |
+| 自检 | 项数 | 耗时（本机实测） | 结果 |
 |---|---|---|---|
-| `skills\_internal\blisk-fe-core\scripts\run_selftest.py` | 22 | 104.7 s | 全部通过 |
-| `skills\blisk-strength\scripts\run.py selftest` | 21 | 28.3 s | 全部通过 |
-| `skills\blisk-vibration\scripts\run.py selftest` | 26 | 118.9 s | 全部通过 |
+| `skills\_internal\blisk-fe-core\scripts\run_selftest.py` | 22 | 40.3 ~ 104.7 s（随负载） | 全部通过 |
+| `skills\blisk-strength\scripts\run.py selftest` | 21 | 13.2 ~ 28.3 s（随负载） | 全部通过 |
+| `skills\blisk-vibration\scripts\run.py selftest` | 26 | 115.0 ~ 118.9 s | 全部通过 |
 
-（三项均在 `blisk-suite` 交付包内原地执行，日志见本轮验收记录；同一命令首轮在开发目录测得
-46.5 / 13.2 / 115.0 s，差异来自机器当时负载，判据与项数不变。）
+（三项均在 `blisk-suite` 交付包内原地执行；内核 40.3 s 为 2026-11-03 重启后空载复测，
+104.7 s 为与强度分析并行时的实测，判据与项数不变。）
 
 内核自检的关键基准（解析 vs FE）：单轴拉伸 10.000 MPa（偏差 0.001%）、悬臂梁挠度 0.20%、
 悬臂梁一阶频率 204.50 vs 204.62 Hz（0.06%）、预拉 500 N 后频率抬升 2.22%、
