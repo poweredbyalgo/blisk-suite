@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import datetime
+import os
 
 from .core import docx_card
 from .campbell import alias_nd
@@ -32,6 +33,16 @@ def _g(x, n=4):
 
 
 def blocks(result) -> list:
+    figs = result.get("figures") or {}
+
+    def _fig(key, caption, width=6.2):
+        p = figs.get(key)
+        if not p or not os.path.isfile(p):
+            return None
+        return {"type": "figure", "key": key, "path": p,
+                "rel": "figs/" + os.path.basename(p),
+                "caption": caption, "width": width}
+
     if not result.get("ok"):
         return [
             {"type": "title", "text": "涡轮叶盘振动分析报告"},
@@ -298,6 +309,14 @@ def blocks(result) -> list:
                 "text": "工作转速带为 %.0f~%.0f r/min（额定 ±%g%%）。仅列前 12 个交点，"
                         "完整表见结果 JSON。"
                         % (band[0], band[1], float(par["rpm_op_band_pct"]))})
+    _f = _fig("campbell", "坎贝尔图：各节径模态频率随转速（实线）、EO 激励（虚线）"
+                          "与工作带（橙色）；红点为共振交点")
+    if _f:
+        blk.append(_f)
+        blk.append({"type": "ref", "keys": ["campbell"],
+                    "before": "各节径模态频率随转速的变化、EO 激励线与共振交点见 图 ",
+                    "after": "，橙带为工作转速带，红点为交点；交点转速与频率的"
+                             "数值以表 7 为准。"})
 
     rows = []
     for r in fsm["rows"][:10]:
@@ -312,6 +331,12 @@ def blocks(result) -> list:
                 "text": "FSM 只统计与模态节径**混叠后相同**的激励阶次（nd = EO mod N，"
                         "超过 N/2 时折叠为 N − nd）；阈值为 %g%%。"
                         % float(crit["fsm_limit"])})
+    _f = _fig("fsm", "额定转速频率分离裕度（按裕度升序，红=低于下限）")
+    if _f:
+        blk.append(_f)
+        blk.append({"type": "ref", "keys": ["fsm"],
+                    "before": "额定转速下各（节径, 阶次, EO）组合的频率分离裕度见 图 ",
+                    "after": "，红条为低于下限的项；逐项数值以表 8 为准。"})
     an5 = result["analytic"]
     if an5.get("ring"):
         blk.append({"type": "body",
@@ -404,6 +429,9 @@ def blocks(result) -> list:
 
 def build_markdown(result) -> str:
     out = []
+    t_no = 0
+    f_no = 0
+    fig_no = {}
     for b in blocks(result):
         t = b["type"]
         if t == "title":
@@ -423,18 +451,30 @@ def build_markdown(result) -> str:
         elif t == "formula":
             out += ["```", b["text"], "```", ""]
         elif t == "table":
+            t_no += 1
             if b.get("caption"):
-                out += ["**表：%s**" % b["caption"], ""]
+                out += ["**表 %d　%s**" % (t_no, b["caption"]), ""]
             out.append("| " + " | ".join(str(h) for h in b["headers"]) + " |")
             out.append("|" + "|".join(["---"] * len(b["headers"])) + "|")
             for row in b["rows"]:
                 out.append("| " + " | ".join("" if v is None else str(v) for v in row) + " |")
             out.append("")
+        elif t == "figure":
+            f_no += 1
+            if b.get("key"):
+                fig_no[b["key"]] = f_no
+            out += ["![%s](%s)" % (b["caption"], b["rel"]), "",
+                    "**图 %d　%s**" % (f_no, b["caption"]), ""]
+        elif t == "ref":
+            nums = [fig_no[k] for k in b["keys"] if k in fig_no]
+            if nums:
+                out += [b["before"] + "、".join(str(n) for n in nums) + b["after"], ""]
     return "\n".join(out).strip() + "\n"
 
 
 def build_docx(result, path: str, template: str = None) -> str:
     card = docx_card.Card(template=template)
+    fig_ref = {}
     for b in blocks(result):
         t = b["type"]
         if t == "title":
@@ -453,7 +493,15 @@ def build_docx(result, path: str, template: str = None) -> str:
             card.callout(b["label"], b["text"])
         elif t == "formula":
             card.formula(b.get("mathml"), b["text"])
+        elif t == "figure":
+            n, bid = card.figure(b["path"], b["caption"], width_in=b.get("width", 6.2))
+            if b.get("key"):
+                fig_ref[b["key"]] = (n, bid)
         elif t == "table":
             card.table(b["headers"], b["rows"], caption=b.get("caption"),
                        col_ratio=b.get("ratio"))
+        elif t == "ref":
+            items = [fig_ref[k] for k in b["keys"] if k in fig_ref]
+            if items:
+                card.refer_many(b["before"], items, b["after"])
     return card.save(path, title="涡轮叶盘振动分析报告")

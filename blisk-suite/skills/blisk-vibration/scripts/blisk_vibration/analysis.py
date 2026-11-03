@@ -15,7 +15,83 @@ import os
 
 from . import campbell, criteria as crit_mod, modes as modes_mod, params as params_mod
 
-from .core import require_core
+from .core import plots, require_core, results as res_mod, viewer
+
+
+def _export(par, speeds, matrix, branches, crossings, fsm, ev, verdict, band, rated,
+            figdir, viewer_url, dump_dir, say):
+    """振动结果外发与插图：网格 + 坎贝尔/FSM 数据推给独立前端，并生成 PNG。
+
+    只搬数据、只画图；前端没起时静默落盘，失败不影响求解与报告。
+    """
+    out = {"figures": {}, "pushed": False}
+    geo = par.geometry()
+    mesh_data = None
+    frd_path = None
+    for s in speeds:
+        if s.ok and s.inp:
+            cand = os.path.splitext(s.inp)[0] + ".frd"
+            if os.path.isfile(cand):
+                frd_path = cand
+                break
+    if frd_path:
+        try:
+            frd = res_mod.read_frd(frd_path)
+            mesh_data = viewer.mesh_payload(frd, geo.n_sectors, geo.angle_deg)
+            out["pushed"] = viewer.push(
+                viewer_url,
+                {"project": "vibration", "kind": "mesh", "data": mesh_data},
+                dump_dir=dump_dir)
+        except Exception as exc:
+            say("网格外发失败：%s" % exc)
+
+    def _pts(row):
+        return {("%g" % float(k)): (None if v is None else float(v))
+                for k, v in row.items()}
+
+    chart = {
+        "rpm_rated": rated, "band": [float(band[0]), float(band[1])],
+        "nd_used": int(max((nd for nd, _ in matrix), default=0)),
+        "verdict": verdict,
+        "branches": [{"nd": int(b.nd), "order": int(b.order),
+                      "f0": float(b.f0), "slope": float(b.slope),
+                      "f_rated": float(b.f_rated)} for b in branches],
+        "matrix": [{"nd": int(nd), "order": int(od), "points": _pts(row)}
+                   for (nd, od), row in sorted(matrix.items())],
+        "excitations": [{"eo": int(e["eo"]), "source": e.get("source", "")}
+                        for e in par.excitations()],
+        "crossings": [{"nd": int(c["nd"]), "order": int(c["order"]),
+                       "f": None if c.get("f_n") is None else float(c["f_n"]),
+                       "eo": int(c["eo"]), "source": c.get("source", ""),
+                       "rpm": None if c.get("rpm") is None else float(c["rpm"]),
+                       "in_band": bool(c.get("in_band"))} for c in crossings],
+        "fsm": [{"nd": int(r["nd"]), "order": int(r["order"]), "eo": int(r["eo"]),
+                 "f_n": None if r.get("f_n") is None else float(r["f_n"]),
+                 "f_exc": None if r.get("f_exc") is None else float(r["f_exc"]),
+                 "fsm": None if r.get("fsm") is None else float(r["fsm"]),
+                 "pass": bool(r.get("pass"))} for r in fsm["rows"]],
+        "fsm_limit": float(fsm["limit"]),
+        "meta": {"material": par.material["name"], "sectors": geo.n_sectors,
+                 "angle_deg": geo.angle_deg,
+                 "n_node": (mesh_data or {}).get("n_node"),
+                 "n_elem": (mesh_data or {}).get("n_elem")},
+    }
+    out["pushed"] = viewer.push(viewer_url,
+                                {"project": "vibration", "kind": "chart", "data": chart},
+                                dump_dir=dump_dir) or out["pushed"]
+
+    if not figdir or not plots.available():
+        return out
+    os.makedirs(figdir, exist_ok=True)
+    try:
+        plots.campbell_png(os.path.join(figdir, "campbell.png"), matrix, branches,
+                           par.excitations(), crossings, band, rated)
+        out["figures"]["campbell"] = os.path.join(figdir, "campbell.png")
+        plots.fsm_png(os.path.join(figdir, "fsm.png"), fsm["rows"], float(fsm["limit"]))
+        out["figures"]["fsm"] = os.path.join(figdir, "fsm.png")
+    except Exception as exc:
+        say("插图生成失败：%s" % exc)
+    return out
 
 
 def analytic(par, nd_max: int = None) -> dict:
@@ -45,8 +121,13 @@ def analytic(par, nd_max: int = None) -> dict:
     return out
 
 
-def analyze(par, crit=None, workdir: str = ".", log=None) -> dict:
-    """完整振动分析。返回可直接交给 report 的结构化结果。"""
+def analyze(par, crit=None, workdir: str = ".", log=None,
+            figdir: str = None, viewer_url: str = None, dump_dir: str = None) -> dict:
+    """完整振动分析。返回可直接交给 report 的结构化结果。
+
+    `figdir` 给了就生成报告插图（坎贝尔图 / FSM）；`viewer_url`/`dump_dir` 给了
+    就把网格与图表数据推给独立前端 `blisk-viewer`（失败静默，不影响求解）。
+    """
     require_core()
     crit = crit or crit_mod.Criteria()
     os.makedirs(workdir, exist_ok=True)
@@ -133,6 +214,9 @@ def analyze(par, crit=None, workdir: str = ".", log=None) -> dict:
         % (verdict, fsm["worst"] if fsm["worst"] is not None else float("nan"),
            fsm["limit"], len(ev["resonance"])))
 
+    exp = _export(par, speeds, matrix, branches, crossings, fsm, ev, verdict, band,
+                  rated, figdir, viewer_url, dump_dir, say)
+
     return {
         "ok": True, "stage": "完成", "model": bm, "speeds": speeds,
         "matrix": matrix, "branches": branches, "excitations": excitations,
@@ -142,4 +226,6 @@ def analyze(par, crit=None, workdir: str = ".", log=None) -> dict:
         "thermal": par.has_thermal(), "band": band,
         "nd_used": nd_used, "nd_param": nd_param, "uncovered": uncovered,
         "alias_max": alias_max,
+        "figures": (exp or {}).get("figures", {}),
+        "viewer": bool((exp or {}).get("pushed")),
     }

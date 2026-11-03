@@ -12,7 +12,100 @@ import os
 
 from . import criteria as crit_mod, model as model_mod, params as params_mod
 
-from .core import blisk, require_core
+from .core import blisk, plots, require_core, results as res_mod, viewer
+
+
+# ---------------------------------------------------------------- 数据集外发
+
+def _export(bm, par, results, ev, conv, workdir, figdir, viewer_url, dump_dir, say):
+    """把网格/场量推给独立前端（可选），并生成报告插图。
+
+    只搬数据与画图，不改任何评定结果；前端没起时静默落盘。
+    返回 `{"figures": {...}, "pushed": bool}`；无可用 .frd 时返回 None。
+    """
+    ok = [r for r in results if r.ok and r.frd and os.path.isfile(r.frd)]
+    if not ok:
+        say("数据外发：没有可用的 .frd，跳过")
+        return None
+    geo = par.geometry()
+    def push(kind, data):
+        msg = {"project": "strength", "kind": kind, "data": data}
+        got = viewer.push(viewer_url, msg, dump_dir=dump_dir) if (viewer_url or dump_dir) else False
+        return got
+
+    ref = next((r for r in ok if r.case.key == "S3"), ok[-1])
+    frd = res_mod.read_frd(ref.frd)
+    mesh = viewer.mesh_payload(frd, geo.n_sectors, geo.angle_deg)
+    pushed = push("mesh", mesh)
+
+    rows = []
+    for r in ok:
+        v = res_mod.read_frd(r.frd)
+        data = viewer.case_payload(v, r.case.key, r.case.name, r.case.rpm(par),
+                                   {k: r.metrics.get(k) for k in
+                                    ("vm_eval", "vm_all", "vm_junc", "vm_bore",
+                                     "vm_rim", "sth_bore_max", "ur_tip")})
+        push("case", data)
+        rows.append({"key": r.case.key, "name": r.case.name,
+                     "rpm": r.case.rpm(par),
+                     "vm_eval": r.metrics.get("vm_eval", r.metrics.get("vm_all")),
+                     "vm_junc": r.metrics.get("vm_junc"),
+                     "sth_bore": r.metrics.get("sth_bore_max"),
+                     "ur_tip": r.metrics.get("ur_tip")})
+    push("summary", {"verdict": ev["verdict"], "rows": rows,
+                     "conv": None if not conv else {
+                         "lc_base": conv.get("lc_base"), "lc": conv.get("lc"),
+                         "key": conv.get("key"), "vm_base": conv.get("vm_base"),
+                         "vm_conv": conv.get("vm_conv"), "allow": conv.get("allow"),
+                         "exceeds": conv.get("exceeds")},
+                     "meta": {"n_node": bm.n_node, "n_elem": bm.n_elem,
+                              "sectors": geo.n_sectors, "angle_deg": geo.angle_deg,
+                              "material": par.material["name"],
+                              "rpm_rated": float(par["rpm_rated"]),
+                              "r_bore": geo.r_in, "r_rim": geo.r_out,
+                              "r_tip": (getattr(bm, "step_meta", {}) or {}).get("r_tip")}})
+
+    out = {"figures": {}, "pushed": bool(pushed) or bool(viewer_url)}
+    if not figdir or not plots.available():
+        return out
+    os.makedirs(figdir, exist_ok=True)
+    try:
+        f = viewer.fields(frd)
+        secs = 4 if len(mesh["tris"]) * 4 < 26000 else 2
+        if "vm" in f:
+            name = "stress_%s.png" % ref.case.key.lower()
+            plots.mesh_png(os.path.join(figdir, name), mesh["nodes"], mesh["tris"],
+                           viewer.align(f["vm"][2], f["vm"][1], frd.node_ids),
+                           "%s %s von Mises（%d 扇区复制）"
+                           % (ref.case.key, ref.case.name, secs), "MPa",
+                           sectors=secs, angle_deg=geo.angle_deg, elev=20, azim=-62)
+            out["figures"]["stress"] = os.path.join(figdir, name)
+        if "ur" in f:
+            name = "disp_%s.png" % ref.case.key.lower()
+            plots.mesh_png(os.path.join(figdir, name), mesh["nodes"], mesh["tris"],
+                           viewer.align(f["ur"][2], f["ur"][1], frd.node_ids),
+                           "%s %s 径向位移 u_r" % (ref.case.key, ref.case.name), "mm",
+                           cmap="RdBu_r", sectors=secs, angle_deg=geo.angle_deg,
+                           elev=20, azim=-62)
+            out["figures"]["disp"] = os.path.join(figdir, name)
+        if conv and conv.get("key"):
+            keys = sorted(conv["cases"])
+            base = {r.case.key: r for r in results if r.ok}
+            plots.bars_png(
+                os.path.join(figdir, "conv.png"), keys,
+                [("lc=%.3g mm（本报告）" % (conv["lc_base"] * 1e3),
+                  [(base[k].metrics.get("vm_eval", base[k].metrics.get("vm_all")) / 1e6)
+                   if k in base and base[k].metrics.get("vm_eval", base[k].metrics.get("vm_all"))
+                   else 0.0 for k in keys], "#2e86c1"),
+                 ("lc=%.3g mm（对照）" % (conv["lc"] * 1e3),
+                  [conv["cases"][k].get("vm_eval") / 1e6 if conv["cases"][k].get("vm_eval") else 0.0
+                   for k in keys], "#e67e22")],
+                "σ_vm 评定峰值 / MPa", "网格敏感性：评定峰值随 lc 的变化",
+                limit=None if conv.get("allow") is None else conv["allow"] / 1e6)
+            out["figures"]["conv"] = os.path.join(figdir, "conv.png")
+    except Exception as exc:                  # 插图失败不影响结论
+        say("插图生成失败：%s" % exc)
+    return out
 
 
 # ---------------------------------------------------------------- A 档参照
@@ -108,8 +201,13 @@ def _conv_check(par, crit, mat, workdir: str, say) -> dict:
 
 # ---------------------------------------------------------------- 主流程
 
-def analyze(par, crit=None, workdir: str = ".", log=None) -> dict:
-    """完整分析。返回可直接交给 report 的结构化结果。"""
+def analyze(par, crit=None, workdir: str = ".", log=None,
+            figdir: str = None, viewer_url: str = None, dump_dir: str = None) -> dict:
+    """完整分析。返回可直接交给 report 的结构化结果。
+
+    `figdir`    给了就生成报告插图（PNG）；`viewer_url`/`dump_dir` 给了就把网格与
+    场量推给独立前端 `blisk-viewer`（前端没起时静默落盘，绝不影响求解）。
+    """
     require_core()
     crit = crit or crit_mod.Criteria()
     os.makedirs(workdir, exist_ok=True)
@@ -194,11 +292,15 @@ def analyze(par, crit=None, workdir: str = ".", log=None) -> dict:
         ev.setdefault("capped_from", ev["verdict"])
         ev["verdict"] = verdict
 
+    exp = _export(bm, par, results, ev, conv, workdir, figdir, viewer_url, dump_dir, say)
+
     return {
         "ok": True, "stage": "完成", "model": bm, "cases": results,
         "eval": ev, "verdict": verdict, "params": par, "criteria": crit,
         "material": mat, "analytic": analytic(par),
         "problems": list(bm.problems),
         "conv": conv,
+        "figures": (exp or {}).get("figures", {}),
+        "viewer": bool((exp or {}).get("pushed")),
         "thermal": par.has_thermal(),
     }

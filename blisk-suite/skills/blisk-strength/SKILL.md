@@ -36,6 +36,7 @@ license: 内部自用
 | gmsh ≥ 4.11 | OCC 建扇区、划 C3D10 | **阻断** |
 | CalculiX `ccx` 2.23 | 三维静力求解 | **阻断**（非 pip） |
 | python-docx + lxml | `--out-docx` 才需要 | 只影响 Word 报告 |
+| matplotlib（可选） | 报告插图（σ_vm / u_r 云图、lc 对照柱状图） | 自动跳过插图，正文表格照常 |
 
 `ccx` 由共享内核 `blisk-fe-core` 自动定位：`BLISK_CCX` → 逐级向上 `env/ccx/bin/ccx.exe`
 （交付包内即 `blisk-suite\env\ccx\bin\`）→ 开发布局 `_vendor/ccx/bin/` → PATH。
@@ -155,8 +156,18 @@ python scripts/run.py analyze --set lc=0.012 --set lc_tenon=0.004 ...   # 覆盖
   8 后续工作建议。含输入清单（来源 + 置信度）、工况矩阵表、各工况应力与变形表、判据表、
   逐工况评定表。
 - **Word 报告**（`--out-docx`）：套 `assets/文档模板.docx` 的样式（`Title` / `heading 1` /
-  `正文文` / `公式` / `表格` / `caption`），表格用 `Table Grid`，与 markdown 逐节对应。
-  不依赖 matplotlib，**没有插图**。
+  `正文文` / `公式` / `表格` / `图片格式` / `Caption`），表格用 `Table Grid`，与 markdown 逐节对应。
+  有插图时用 `图片格式` 样式 + `SEQ 图` 自动图号 + `REF` 交叉引用（图题后自动生成
+  "……见图 N"的引用句），并调用 `fix_drawing_ids` 把正文图形的 `wp:docPr/@id` 避开
+  页眉页脚已占用的 id（不撞号）。正文里的 `**强调**` 在 Word 中转为真正的加粗 run、
+  反引号代码词去掉记号，不会出现 markdown 星号。
+- **插图**（`--figs`，缺省 `<报告目录>\figs\`）：S3（无则最后成功工况）的 σ_vm 与 u_r
+  三维云图（matplotlib，4 或 2 个扇区复制，仅用于形态展示）、`conv.png` 网格敏感性对照柱状图；
+  `--no-figs` 关闭。没装 matplotlib 自动跳过。
+- **推送独立前端**（`--viewer http://127.0.0.1:8123`，或环境变量 `BLISK_VIEWER`）：
+  把网格（mm）、各工况 σ_vm/u_r/|u| 场量、汇总表推给 `blisk-viewer`（`POST /api/push`）；
+  前端没起时静默落盘到 `blisk-viewer\data\state_strength.json`（`--no-dump` 关闭落盘）。
+  推送失败**不影响**求解与报告。
 - 参数阻断时 `--out` 仍会写一份"0 阻断说明"报告并列出全部问题。
 
 退出码：`0` = 通过或降级使用；`1` = 不通过 / 参数阻断；`2` = 环境或依赖问题。

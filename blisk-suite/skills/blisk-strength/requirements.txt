@@ -10,4 +10,8 @@ gmsh>=4.11                  # 官方 wheel 自带 OCC；建扇区、划 C3D10、
 python-docx>=1.1            # Word 报告（--out-docx 才需要）
 lxml>=4.9                   # Word 报告（python-docx 依赖链）
 
-# 不需要：meshio（5.3.5 无 frd 读取器，内核自写解析）、matplotlib（报告不含插图）
+matplotlib>=3.5             # 报告插图（应力/位移云图、网格敏感性对照柱状图）；装了才有图
+                            # 没装也能跑：--no-figs 或自动跳过，md/Word 正文与表格不受影响
+
+# 不需要：meshio（5.3.5 无 frd 读取器，内核自写解析）
+# 结果前端 blisk-viewer 零依赖（纯浏览器 WebGL + Canvas），无需任何 pip 包

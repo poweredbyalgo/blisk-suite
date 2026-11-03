@@ -19,6 +19,9 @@ blisk-suite\
     └── vibration\                   # 振动报告产出
 ```
 
+结果展示前端 `blisk-viewer\` 与本文件夹**平级**（布局 `<工作区>\{blisk-suite, blisk-viewer}`）：
+它不依赖本包的 Python 代码，技能只把网格/场量/图表数据 `POST /api/push` 给它，见第 5 节。
+
 ## 1 三个技能的关系
 
 ```
@@ -42,7 +45,9 @@ py -3.11 -m pip install -r skills\blisk-strength\requirements.txt -i https://pyp
 
 - 计算必需：`numpy`、`scipy`（只用 `cKDTree`）、`gmsh >= 4.11`（官方 wheel 自带 OCC）
 - 要 Word 报告再加 `python-docx`、`lxml`（`requirements.txt` 里已含）
-- **不要装** `meshio`（5.3.5 没有 frd 读取器，内核自写解析）、不需要 matplotlib（报告不插图）
+- **不要装** `meshio`（5.3.5 没有 frd 读取器，内核自写解析）
+- 报告插图与结果前端都**可选**：插图要 `matplotlib`（没装就自动跳过，正文表格照常）；
+  `blisk-viewer` 前端**零依赖**（纯浏览器 WebGL + Canvas，不需要 three.js / node）
 - `python` 不在 PATH 时用 `py -3.11`；本机实测组合见 `PROGRESS.md`
 
 `ccx` 不用装：`env\ccx\bin\ccx.exe` 已被内核按"逐级向上找 `env/ccx/bin`"命中。
@@ -86,7 +91,29 @@ py -3.11 skills\blisk-vibration\scripts\run.py analyze ^
 - 不给 `--step` 则退回参数化等厚扇区（叶身不建模，叶片拉力等效施加），用于快速量级估算。
 - 两份报告的实测数字、命令与耗时都记在 `PROGRESS.md` 第 4 节。
 
-## 5 把两个技能"暴露"给 Trae（内核不暴露）
+## 5 结果展示（`..\blisk-viewer` 独立前端）
+
+```powershell
+# 1) 起前端：零依赖（标准库 HTTP 服务 + 静态页 + 手写 WebGL），先开页面再跑技能也行
+py -3.11 ..\blisk-viewer\server.py --port 8123 --open
+
+# 2) 跑技能时把中间/结果数据推给它；不写 --viewer 就只出报告
+py -3.11 skills\blisk-strength\scripts\run.py analyze --step samples\turbine_blisk.step `
+  --set lc=0.003 --set conv_lc=0.002 --out-docx reports\strength\strength_turbine_blisk.docx `
+  --viewer http://127.0.0.1:8123
+```
+
+- 技能侧只有 `fe_core\viewer.py` 里的一个 `push()`（`urllib` POST，4 s 超时）；前端没起时
+  **静默落盘**到 `blisk-viewer\data\state_<工程>.json`，完全不影响求解与报告。
+- 前端也不读技能代码，只轮询 `/api/rev` + 拉 `/api/state`；两边唯一的耦合是 JSON 契约
+  （见 `blisk-viewer\README.md`），可以各自单独启动、单独使用。
+- 三维：单扇区几何绕 z 轴复制成整盘，云图 / 线框 / 等值线分层 / 平滑着色 / 扇区剖切，
+  可切工况与场量（σ_vm、u_r、|u|、半径 r）；`MAX/MIN` 标记跟随视角投影到极值点。
+  振动页另有坎贝尔图（模态分支 + EO 射线 + 工作带 + 共振交点）与 FSM 条形图。
+- 报告插图同源：`--figs` 缺省写到 `<报告目录>\figs\`，Word 用"图片格式"样式 + SEQ 图题 +
+  REF 交叉引用（图号与页眉图形 id 不撞号）；`--no-figs` 关插图，`--no-dump` 关落盘。
+
+## 6 把两个技能"暴露"给 Trae（内核不暴露）
 
 技能目录必须出现在 `<用户>\.trae-cn\skills\` 下才会进技能列表。用 NTFS 目录联接可以
 **不复制文件**地暴露，改本包内代码即时生效（删掉联接即可撤销）：
@@ -107,14 +134,14 @@ New-Item -ItemType Junction -Path "$dst\blisk-vibration" -Target "$suite\skills\
   把 `skills\blisk-strength`、`skills\blisk-vibration` **连同** `skills\_internal` 一起复制到
   `$dst\_internal`（复制时内核与两个技能的相对位置必须保持）。
 
-## 6 报告与退出码
+## 7 报告与退出码
 
 - `--out` 出 markdown（结论摘要 + 8 章）；`--out-docx` 出 Word（套 `skills\<技能>\assets\文档模板.docx`）；
   振动另有 `--json` 摘要（频率矩阵、坎贝尔交点、FSM）。
 - Word 公式依赖 Office 的 `MML2OMML.XSL`；本机未装 Office 时公式自动降级为纯文本，其余内容照常生成。
 - 退出码：`0` 通过/降级使用，`1` 不通过或参数阻断，`2` 环境/依赖问题（会逐条打印处置办法）。
 
-## 7 关键限制（读报告时先看这几条）
+## 8 关键限制（读报告时先看这几条）
 
 1. **轴孔面全固定**：径向热膨胀被完全约束，含温度场的工况轴孔热应力会被大幅高估
    （正式评定应改轴-盘联合模型或径向弹簧支承）。

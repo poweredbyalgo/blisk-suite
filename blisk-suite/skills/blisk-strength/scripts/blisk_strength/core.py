@@ -58,8 +58,8 @@ if CORE_DIR not in sys.path:
 CORE_OK = True
 try:
     from fe_core import (                      # noqa: F401
-        blisk, cyc, deck, docx_card, geom, mesh, parts, results, runner, units,
-        verify,
+        blisk, cyc, deck, docx_card, fix_drawing_ids, geom, mesh, parts, plots,
+        results, runner, units, verify, viewer,
     )
     CORE_VERSION = getattr(__import__("fe_core"), "__version__", "?")
 except Exception as _e:                        # pragma: no cover

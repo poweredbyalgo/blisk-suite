@@ -108,6 +108,7 @@ def _summary(res) -> dict:
 
 def cmd_analyze(args) -> int:
     from blisk_vibration import analysis, criteria, params, report
+    from blisk_vibration.core import viewer as viewer_mod
 
     err = _check_env()
     if err:
@@ -156,8 +157,16 @@ def cmd_analyze(args) -> int:
 
     workdir = args.workdir or os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(args.out or "report.md"))), "_work")
+    figdir = args.figs
+    if args.no_figs:
+        figdir = None
+    elif not figdir and args.out:
+        figdir = os.path.join(os.path.dirname(os.path.abspath(args.out)), "figs")
+    viewer_url = args.viewer or os.environ.get("BLISK_VIEWER")
+    dump_dir = None if args.no_dump else (args.dump_dir or viewer_mod.default_dump_dir())
     res = analysis.analyze(par, crit, workdir=workdir,
-                           log=lambda m: print(m, file=sys.stderr))
+                           log=lambda m: print(m, file=sys.stderr),
+                           figdir=figdir, viewer_url=viewer_url, dump_dir=dump_dir)
 
     if not res.get("ok"):
         print("\n阻断：参数校验未通过", file=sys.stderr)
@@ -227,6 +236,13 @@ def main(argv=None) -> int:
     p2.add_argument("--no-blade-pull", action="store_true", help="不计叶片离心拉力")
     p2.add_argument("--set", action="append", metavar="KEY=VALUE",
                     help="覆盖任意字段（可重复）")
+    p2.add_argument("--viewer", metavar="URL",
+                    help="把结果推给独立前端（如 http://127.0.0.1:8123）；"
+                         "也可用环境变量 BLISK_VIEWER")
+    p2.add_argument("--figs", help="插图目录（缺省 <报告目录>/figs）")
+    p2.add_argument("--no-figs", action="store_true", help="不生成插图")
+    p2.add_argument("--dump-dir", help="前端未启动时的落盘目录（缺省 blisk-viewer/data）")
+    p2.add_argument("--no-dump", action="store_true", help="不落盘数据")
     p2.set_defaults(func=cmd_analyze)
 
     p3 = sub.add_parser("selftest", help="环境/内核/链路自检")

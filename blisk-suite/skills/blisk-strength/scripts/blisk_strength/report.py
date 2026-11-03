@@ -2,13 +2,17 @@
 
 块类型（与 `docx_card.Card` 一一对应）：
 
-    title / subtitle / h1 / h2 / body / bullet / formula / table / callout
+    title / subtitle / h1 / h2 / body / bullet / formula / table / callout / figure
+
+`figure` 块由 `analysis._export()` 生成的 PNG 驱动（`result["figures"]`），
+Word 里插到「图片格式」样式并自动编号（SEQ 图），markdown 里写成相对链接。
 
 这样 Word 与 markdown 逐节逐句一致，不存在"两份内容各写一遍"的漂移风险。
 """
 from __future__ import annotations
 
 import datetime
+import os
 
 from .core import docx_card
 
@@ -63,6 +67,15 @@ def blocks(result) -> list:
     capped = bool(ev.get("capped")) or (
         result["verdict"] == "降级使用" and not result["thermal"])
     conv = result.get("conv") or None
+    figs = result.get("figures") or {}
+
+    def _fig(key, caption, width=6.2):
+        p = figs.get(key)
+        if not p or not os.path.isfile(p):
+            return None
+        return {"type": "figure", "key": key, "path": p,
+                "rel": "figs/" + os.path.basename(p),
+                "caption": caption, "width": width}
 
     blk = [{"type": "title", "text": "涡轮叶盘强度分析报告"},
            {"type": "subtitle",
@@ -322,6 +335,25 @@ def blocks(result) -> list:
                            "随网格加密单调增大，**不参与评定**；评定值取该带以外，"
                            "“σ_vm 轮缘带 / σ_vm 叶身”两栏也已扣除该带。"
                            if step_mode else "")})
+    _f = _fig("stress", "%s %s 的 von Mises 应力云图（4 个扇区复制，仅用于形态展示，"
+                        "峰值量值见表 4）" % ("S3", "超转离心"))
+    if _f:
+        blk.append(_f)
+    _f = _fig("disp", "S3 超转离心 的径向位移 u_r 云图（4 个扇区复制；"
+                      "正=向外，负=向内）")
+    if _f:
+        blk.append(_f)
+    ref_keys = [b["key"] for b in blk if b["type"] == "figure"
+                and b["key"] in ("stress", "disp")]
+    if "stress" in ref_keys:
+        blk.append({"type": "ref", "keys": ["stress"],
+                    "before": "S3 超转离心工况的 von Mises 应力云图见 图 ",
+                    "after": "，仅用于形态展示；峰值量值以表 4 为准，"
+                             "色标超出范围时按饱和显示，不改变评定结论。"})
+    if "disp" in ref_keys:
+        blk.append({"type": "ref", "keys": ["disp"],
+                    "before": "同一工况的径向位移 u_r 云图见 图 ",
+                    "after": "，正值为向外膨胀、负值为向内收缩。"})
 
     # 超转比例自检：离心项与拉力项都 ∝ ω²，故 S3/S2 应力比应接近 k²
     k = float(par["overspeed_factor"])
@@ -353,6 +385,13 @@ def blocks(result) -> list:
                        "本报告结论不能作为网格无关的最终判定。"
                        % _mpa(conv.get("allow")) if conv.get("exceeds") else
                        "；仍未收敛，正式评定需继续加密直至稳定。")})
+        _f = _fig("conv", "网格敏感性：评定峰值随网格尺寸的变化（虚线为许用应力）")
+        if _f:
+            blk.append(_f)
+            blk.append({"type": "ref", "keys": ["conv"],
+                        "before": "评定峰值随网格尺寸的变化见图 ",
+                        "after": "，细线为许用应力；加密后已越过许用，说明本报告的"
+                                 "评定值不是网格无关值。"})
 
     # ---------------- 6 判据评定 ----------------
     blk.append({"type": "h1", "text": "6 判据评定"})
@@ -431,6 +470,9 @@ def blocks(result) -> list:
 
 def build_markdown(result) -> str:
     out = []
+    t_no = 0
+    f_no = 0
+    fig_no = {}
     for b in blocks(result):
         t = b["type"]
         if t == "title":
@@ -450,18 +492,30 @@ def build_markdown(result) -> str:
         elif t == "formula":
             out += ["```", b["text"], "```", ""]
         elif t == "table":
+            t_no += 1
             if b.get("caption"):
-                out += ["**表：%s**" % b["caption"], ""]
+                out += ["**表 %d　%s**" % (t_no, b["caption"]), ""]
             out.append("| " + " | ".join(str(h) for h in b["headers"]) + " |")
             out.append("|" + "|".join(["---"] * len(b["headers"])) + "|")
             for row in b["rows"]:
                 out.append("| " + " | ".join("" if v is None else str(v) for v in row) + " |")
             out.append("")
+        elif t == "figure":
+            f_no += 1
+            if b.get("key"):
+                fig_no[b["key"]] = f_no
+            out += ["![%s](%s)" % (b["caption"], b["rel"]), "",
+                    "**图 %d　%s**" % (f_no, b["caption"]), ""]
+        elif t == "ref":
+            nums = [fig_no[k] for k in b["keys"] if k in fig_no]
+            if nums:
+                out += [b["before"] + "、".join(str(n) for n in nums) + b["after"], ""]
     return "\n".join(out).strip() + "\n"
 
 
 def build_docx(result, path: str, template: str = None) -> str:
     card = docx_card.Card(template=template)
+    fig_ref = {}
     for b in blocks(result):
         t = b["type"]
         if t == "title":
@@ -483,4 +537,12 @@ def build_docx(result, path: str, template: str = None) -> str:
         elif t == "table":
             card.table(b["headers"], b["rows"], caption=b.get("caption"),
                        col_ratio=b.get("ratio"))
+        elif t == "figure":
+            n, bid = card.figure(b["path"], b["caption"], width_in=b.get("width", 6.2))
+            if b.get("key"):
+                fig_ref[b["key"]] = (n, bid)
+        elif t == "ref":
+            items = [fig_ref[k] for k in b["keys"] if k in fig_ref]
+            if items:
+                card.refer_many(b["before"], items, b["after"])
     return card.save(path, title="涡轮叶盘强度分析报告")

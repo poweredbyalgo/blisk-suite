@@ -1,4 +1,4 @@
-"""定位并装载共享内核 `blisk-fe-core`。
+﻿"""定位并装载共享内核 `blisk-fe-core`。
 
 与 `blisk-strength` 完全同一套搜索顺序（环境变量 → 同级目录 → vendor）：
 
@@ -56,8 +56,8 @@ if CORE_DIR not in sys.path:
 CORE_OK = True
 try:
     from fe_core import (                      # noqa: F401
-        blisk, cyc, deck, docx_card, geom, mesh, parts, results, runner, units,
-        verify,
+        blisk, cyc, deck, docx_card, fix_drawing_ids, geom, mesh, parts, plots,
+        results, runner, units, verify, viewer,
     )
     CORE_VERSION = getattr(__import__("fe_core"), "__version__", "?")
 except Exception as _e:                        # pragma: no cover
@@ -80,3 +80,4 @@ def ccx_available() -> tuple:
         return False, str(e)
     ver = runner.ccx_version(exe, bindir)
     return True, "ccx %s（%s）" % (ver or "版本未取到", bindir)
+

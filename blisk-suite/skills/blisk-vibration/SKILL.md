@@ -35,6 +35,7 @@ license: 内部自用
 | gmsh ≥ 4.11 | OCC 建扇区、划 C3D10 | **阻断** |
 | CalculiX `ccx` 2.23 | 三维静力 + 模态求解 | **阻断**（非 pip） |
 | python-docx + lxml | `--out-docx` 才需要 | 只影响 Word 报告 |
+| matplotlib（可选） | 报告插图（坎贝尔图 / FSM 条形图） | 自动跳过插图，正文表格照常 |
 
 `ccx` 由共享内核 `blisk-fe-core` 自动定位：`BLISK_CCX` → 逐级向上 `env/ccx/bin/ccx.exe`
 （交付包内即 `blisk-suite\env\ccx\bin\`）→ 开发布局 `_vendor/ccx/bin/` → PATH。
@@ -144,8 +145,15 @@ python scripts/run.py analyze --set lc=0.012 --set lc_tenon=0.004 ...   # 覆盖
   3 分析方法与工况矩阵 / 4 网格与数值校核 / 5 计算结果 / 6 判据评定 / 7 适用边界与限制 /
   8 后续工作建议。含输入清单（来源 + 置信度）、各转速频率表、坎贝尔交点表、FSM 表。
 - **Word 报告**（`--out-docx`）：套 `assets/文档模板.docx` 的样式（`Title` / `heading 1` /
-  `正文文` / `公式` / `表格` / `caption`），表格用 `Table Grid`，与 markdown 逐节对应；
-  端到端 CLI 算例实测 60 段 / 11 表。不依赖 matplotlib，**没有插图**。
+  `正文文` / `公式` / `表格` / `图片格式` / `Caption`），表格用 `Table Grid`，与 markdown 逐节对应；
+  端到端 CLI 算例实测 60 段 / 11 表。有插图时用 `图片格式` 样式 + `SEQ 图` 自动图号 +
+  `REF` 交叉引用（图题后自动生成"……见图 N"的引用句），并用 `fix_drawing_ids` 避开
+  页眉页脚已占用的图形 id；正文 `**强调**` 转为真正加粗、反引号代码词去掉记号。
+- **插图**（`--figs`，缺省 `<报告目录>\figs\`）：坎贝尔图（模态分支 + EO 射线 + 工作带 +
+  共振交点）、FSM 条形图（阈值线 + 通过/不通过着色）；`--no-figs` 关闭，没装 matplotlib 自动跳过。
+- **推送独立前端**（`--viewer http://127.0.0.1:8123` 或 `BLISK_VIEWER`）：网格 + 坎贝尔/FSM
+  全量数据（分支、转速矩阵、交点、FSM 行）推给 `blisk-viewer`；前端没起时静默落盘
+  （`--no-dump` 关闭）。推送失败不影响求解与报告。
 - **结果 JSON**（`--json`）：`verdict` / `modes`（`"nd-order": {rpm: Hz}`）/ `branches`
   （`f0`、`slope`、`f_rated`、`resid`）/ `crossings` / `fsm` / `eval` / `band` / `thermal`。
 

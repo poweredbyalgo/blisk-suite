@@ -194,3 +194,58 @@ bullet、第 5 节末的对照网格表、第 6 节告警与第 7 节限制；�
 - 一致性：开发目录三套技能与 `skills\` 副本 MD5 全等（除 `__pycache__`）；
   `%USERPROFILE%\.trae-cn\skills` 下只有 `blisk-strength` / `blisk-vibration` 两条 junction，
   内核 `_internal` 未暴露。
+
+## 7 结果展示与 Word 版式（2026-11-03 第三轮）
+
+### 7.1 独立前端 `blisk-viewer`（与 `blisk-suite` 平级）
+
+- **零依赖**：纯浏览器（手写 WebGL + Canvas），不引 three.js、不需要 node/npm；后端只是
+  `server.py` 的标准库 `ThreadingHTTPServer`，只做静态页 + 三个 JSON 接口，不含任何求解逻辑。
+- **两侧解耦**：技能侧只有 `fe_core\viewer.py` 的 `push()`（`urllib` POST，4 s 超时；失败静默
+  落盘 `blisk-viewer\data\state_<工程>.json`）。前端不读技能代码，只轮询 `/api/rev`（轻量）
+  + 拉 `/api/state`，两边唯一耦合是 JSON 契约（`blisk-viewer\README.md`）。
+- **三维**：只上传一个扇区几何，前端按 `uRot` 绕 z 轴复制成整盘（`drawArrays` 每扇区一次）；
+  显示模式有 σ_vm / u_r / |u| / 半径 r，配 5 种色标、等值线分层、平滑着色、网格线、扇区剖切、
+  自动旋转；`MAX/MIN` 标记随视角投影到极值节点，拾取框给出坐标/节点号。
+- **信息密度**：左栏结论等级 + 工况/场量/色标策略（评定峰值、P1–P99、全范围、全工况统一）
+  + 当前指标 + 模型信息；中栏三维 HUD；右栏坎贝尔图（模态分支 + EO 射线 + 工作带 + 交点）、
+  FSM 条形图、各工况应力柱状图、汇总表、共振交点表。振动页 3D 按半径着色，工况列表列出
+  各节径模态族。
+- 启动（页面可先开，等技能推送自动刷新）：
+
+```powershell
+py -3.11 ..\blisk-viewer\server.py --port 8123 --open
+```
+
+### 7.2 Word 报告与 impeller 模板对齐
+
+- 两个技能与 impeller 用**同一份** `assets\文档模板.docx`（SHA256 相同），样式卡片
+  `fe_core\docx_card.py` 的能力与 `impeller_agent\report_docx.py` 对齐：`Title` /
+  `heading 1` / `正文文` / `列项` / `公式` / `表格` / `Caption` / `图片格式` / `图片编号`；
+  表格 `Table Grid` + 表头重复（`tblHeader`）+ 行不跨页（`cantSplit`）+ 列宽按比例。
+- 本轮补齐的版式能力：
+  - 图题 `SEQ 图` 自动编号 + 书签，正文用 `REF` 域交叉引用（图题后自动生成"……见图 N"），
+    Word 里增删图后按 F9 可更新；三张图的 `wp:docPr/@id` 为 1/2/5，避开页眉页脚 3/4。
+  - 正文 `**强调**` 转成真正的加粗 run，反引号代码词（`*DLOAD`、`fuse`）去掉记号——Word 里
+    不再出现 markdown 星号。
+  - markdown 的表/图题也带序号（`表 4`、`图 1`），与 Word 一一对应；表分隔行按表头列数修正。
+- 实测（本轮重跑）：强度 **66 段 / 8 表 / 3 图**（drawings 3、`SEQ 图` 3、`REF` 3）；
+  振动 **65 段 / 12 表 / 2 图**（坎贝尔、FSM，图后均有引用句，数值指向表 7 / 表 8）。
+
+### 7.3 本轮实测与验证
+
+| 项 | 结果 |
+|---|---|
+| 强度（`lc=3 mm` + `conv_lc=2 mm`） | S3 评定 **853.7 MPa** / 许用 900 / 裕度 5.1%；lc=2 mm 对照 **1230.4 MPa**（越过许用）；结论"降级使用" |
+| 振动（转速 0/15000/17250，节径 0..4） | 最小 FSM **3.86%**（ND4 第 3 阶 × EO36，8665.6 Hz vs 9000 Hz）；带内共振 **14442 r/min**；结论"不通过" |
+| 耗时 | 强度约 7 min（含加密对照网格）；振动约 23 min（与强度并发执行） |
+| 前端 | `/api/rev` rev=12；`?proj=strength` 三维 σ_vm、MAX 4053.8 / MIN 0.2 MPa、色标 0.2~853.7；`?proj=vibration` 半径着色、坎贝尔交点、FSM 与两张表均正常（headless Edge 截图核对） |
+
+本轮修复：`plots.campbell_png` 交点频率字段兼容 `f` / `f_n` 并跳过 `rpm=None`（否则
+`插图生成失败：'f'`）；振动那次的图由结果 JSON 重建后回填 md/docx（正式流程下会直接生成，
+下次跑振动即原生带图）。
+
+### 7.4 其它
+
+- `blisk-viewer\data\` 是运行期缓存（推送兜底落盘），已加入 `.gitignore`。
+- 本轮临时脚本、截图、`reports\_work` 已清理，仓库只保留最终 md/docx/json/figs。

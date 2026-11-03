@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 from docx import Document
@@ -52,6 +53,7 @@ S_TABLE = "表格"
 S_CAPTION = "caption"
 S_TABLE_GRID = "Table Grid"
 S_BULLET = "列项"
+S_FIG = "图片格式"
 
 # 版心宽（模板 sectPr：11906 - 1418 - 1134 = 9354 twips = 6.5 英寸）
 PAGE_W = 6.5
@@ -119,15 +121,32 @@ class Card:
         return p
 
     def _runs(self, p, text: str):
-        """正文文本；`$V:base|sub$` 转行内公式（缺 OMML 时降级为 base_sub）。"""
+        """正文文本；`$V:base|sub$` 转行内公式（缺 OMML 时降级为 base_sub）。
+
+        同时消化 markdown 强调：`**粗体**` 走真正的加粗 run（Word 里不应看到
+        星号），反引号包裹的代码词（如 `*DLOAD`、`fuse`）去掉记号按正文排。
+        """
         if "$" not in text:
-            p.add_run(text)
+            self._plain_runs(p, text)
             return
         for i, seg in enumerate(text.split("$")):
             if not seg:
                 continue
             if i % 2 and seg.startswith("V:"):
                 self._inline(p, seg[2:])
+            else:
+                self._plain_runs(p, seg)
+
+    def _plain_runs(self, p, text: str):
+        """把 **粗体** / `代码` 记号转换成 run；其余原样。"""
+        for seg in re.split(r"(\*\*.+?\*\*|`.+?`)", text):
+            if not seg:
+                continue
+            if seg.startswith("**") and seg.endswith("**") and len(seg) > 4:
+                r = p.add_run(seg[2:-2])
+                r.bold = True
+            elif seg.startswith("`") and seg.endswith("`") and len(seg) > 2:
+                p.add_run(seg[1:-1])
             else:
                 p.add_run(seg)
 
@@ -253,7 +272,8 @@ class Card:
         if st is not None:
             p.style = st
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p.add_run(text)
+        if text:
+            self._plain_runs(p, text)
         cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 
     @staticmethod
@@ -304,21 +324,65 @@ class Card:
         p._p.append(parse_xml(
             '<w:bookmarkEnd xmlns:w="%s" w:id="%d"/>' % (NS_W, bid)))
         p.add_run("  " + text)
-        return p
+        return n, bid
 
     # ---------- 插图 ----------
     def figure(self, image_path: str, caption: str, width_in: float = PAGE_W):
+        """插图 + 图下题注，返回 (序号, 书签id)。
+
+        段落套模板「图片格式」样式（自带居中、无首行缩进、固定行距），
+        只保留 keep_with_next 这一个直接属性（防图与图题跨页分离）。
+        """
+        st = self.doc.styles[S_FIG] if S_FIG in [s.name for s in self.doc.styles] else None
         p = self.doc.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        if st is not None:
+            p.style = st
+        else:                                  # 模板缺该样式时退回显式设置
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.first_line_indent = 0
+            p.paragraph_format.space_before = 0
+            p.paragraph_format.space_after = 0
+        p.paragraph_format.keep_with_next = True
         p.add_run().add_picture(image_path, width=Inches(width_in))
-        self.caption(caption, kind="图", keep_next=False)
+        n, bid = (self.caption(caption, kind="图", keep_next=False)
+                  if caption else (self._fig, None))
+        return n, bid
+
+    def refer_many(self, before: str, items, after: str = ""):
+        """正文交叉引用（可一次引用多个）：REF 域指向图题书签，Word 可自动更新。
+
+        `items` 为 [(序号, 书签id), ...]；书签缺失时退化为纯文本序号。
+        """
+        p = self._para("", S_BODY, "Normal")
+        p.add_run(before)
+        for i, (n, bid) in enumerate(items):
+            if i:
+                p.add_run("、")
+            if bid is not None:
+                p._p.append(parse_xml(
+                    '<w:fldSimple xmlns:w="%s" w:instr=" REF _Ref%09d \\h ">'
+                    '<w:r><w:t>%d</w:t></w:r></w:fldSimple>' % (NS_W, bid, n)))
+            else:
+                p.add_run(str(n))
+        p.add_run(after)
         return p
+
+    def refer(self, before: str, n: int, bid, after: str = ""):
+        """正文交叉引用：REF 域指向图题书签，Word 增删图后可自动更新。"""
+        return self.refer_many(before, [(n, bid)], after)
 
     # ---------- 输出 ----------
     def save(self, path: str, title: str = None):
         if title:
             self.doc.core_properties.title = title
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        if self._fig:
+            # 正文图片 id 必须避开页眉/页脚已占用的 docPr id，否则 Word 报文件损坏
+            try:
+                from .fix_drawing_ids import fix_image_ids
+                fix_image_ids(self.doc)
+            except Exception:
+                pass
         self.doc.save(path)
         return path
 

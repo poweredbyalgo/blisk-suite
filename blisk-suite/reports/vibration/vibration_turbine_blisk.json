@@ -42,21 +42,21 @@
       "ok": true,
       "n_modes": 15,
       "message": "",
-      "seconds": 462.41730856895447
+      "seconds": 516.6637463569641
     },
     {
       "rpm": 15000.0,
       "ok": true,
       "n_modes": 15,
       "message": "",
-      "seconds": 466.2116148471832
+      "seconds": 396.39003109931946
     },
     {
       "rpm": 17250.0,
       "ok": true,
       "n_modes": 15,
       "message": "",
-      "seconds": 438.92875027656555
+      "seconds": 476.38865542411804
     }
   ],
   "modes": {

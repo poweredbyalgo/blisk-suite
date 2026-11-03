@@ -20,6 +20,9 @@ spooles.out
 *.vtu
 *.log
 
+# 前端运行期缓存（技能推送失败时的兜底落盘，不入库）
+blisk-viewer/data/
+
 # 编辑器 / 系统
 .vscode/
 .idea/
