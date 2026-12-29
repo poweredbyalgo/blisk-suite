@@ -129,7 +129,11 @@ def cmd_analyze(args) -> int:
         figdir = None
     elif not figdir and args.out:
         figdir = os.path.join(os.path.dirname(os.path.abspath(args.out)), "figs")
-    viewer_url = args.viewer or os.environ.get("BLISK_VIEWER")
+    asked = (args.viewer or os.environ.get("BLISK_VIEWER") or "").strip()
+    viewer_url = viewer_mod.resolve_url(args.viewer)
+    if viewer_url and (not asked or asked.lower() == "auto"):
+        print("已自动探测到前端：%s（可用 --viewer URL 指定别的端口）" % viewer_url,
+              file=sys.stderr)
     dump_dir = None
     if not args.no_dump:
         dump_dir = args.dump_dir or viewer_mod.default_dump_dir()
@@ -200,7 +204,8 @@ def main(argv=None) -> int:
                     help="覆盖任意字段（可重复）")
     p2.add_argument("--viewer", metavar="URL",
                     help="把结果推给独立前端（如 http://127.0.0.1:8123）；"
-                         "也可用环境变量 BLISK_VIEWER")
+                         "缺省自动探测本机 8123，也可用环境变量 BLISK_VIEWER；"
+                         "写 auto 则强制自动探测")
     p2.add_argument("--figs", help="插图目录（缺省 <报告目录>/figs）")
     p2.add_argument("--no-figs", action="store_true", help="不生成插图")
     p2.add_argument("--dump-dir", help="前端未启动时的落盘目录（缺省 blisk-viewer/data）")

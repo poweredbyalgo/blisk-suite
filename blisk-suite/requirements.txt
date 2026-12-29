@@ -1,0 +1,12 @@
+# blisk-suite 顶层依赖（与 skills/*/requirements.txt 同口径，供 install_deps.py 使用）
+# CalculiX ccx 不是 pip 包：随包在 env/ccx/bin/，无需安装
+# 前端 blisk-viewer 零依赖：纯浏览器 WebGL + Canvas，不需要 node/npm
+
+numpy>=1.24                 # 后处理、节点集运算（必需）
+scipy>=1.9                  # scipy.spatial.cKDTree（周期面配对，必需）
+gmsh>=4.11                  # 官方 wheel 自带 OCC（建扇区、划 C3D10，必需）
+
+python-docx>=1.1            # Word 报告（--out-docx）
+lxml>=4.9                   # Word 报告（python-docx 依赖链）
+
+matplotlib>=3.5             # 可选：报告插图；没装会自动跳过，正文与表格照常

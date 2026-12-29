@@ -32,3 +32,10 @@ desktop.ini
 
 # Trae 生成的分享打包（运行期产物）
 .trae-html-share-packages/
+
+# 交付包构建产物（由 tools/build_package.py 生成，不入库）
+dist/
+
+# 交付包内的报告输出（只保留目录说明）
+blisk-suite/reports/*
+!blisk-suite/reports/README.md

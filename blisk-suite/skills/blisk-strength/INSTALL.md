@@ -17,7 +17,7 @@ blisk-suite\
 
 整个 `blisk-suite` 文件夹可以放在任意位置（含中文路径），**不需要**把技能摊到某个
 "技能目录"里。若要让它出现在 Trae 的技能列表，用目录联接把两个暴露技能接过去
-（内核不接），做法见 `blisk-suite\README.md` 第 5 节：
+（内核不接），做法见 `blisk-suite\README.md` 第 6 节：
 
 ```powershell
 New-Item -ItemType Junction -Path "$env:USERPROFILE\.trae-cn\skills\blisk-strength" `

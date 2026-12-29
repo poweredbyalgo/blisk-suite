@@ -1,33 +1,39 @@
 # blisk-suite —— 涡轮叶盘强度 / 振动仿真技能包（单文件夹交付）
 
 本文件夹是**自包含**的：除 Python 全局 pip 库外，几何、网格、求解器、模板、样例、
-报告目录全在里面。整个文件夹可以原样拷到任意路径（含中文路径）直接使用，不需要安装。
+前端、报告目录全在里面。整个文件夹可以原样拷到任意路径（含中文路径）直接使用；
+发给同事就是一个 zip，解压后把整个文件夹交给智能体软件即可（先读 `SKILL.md` / `AGENTS.md`）。
+**前端零依赖，不需要 node / npm。**
 
 ```
-blisk-suite\
-├── README.md                        # 本文件：布局、安装、运行、暴露方式
-├── PROGRESS.md                      # 进展记录：架构决策、实测数字、已知限制
-├── skills\                          # 三个技能
-│   ├── blisk-strength\              # ★ 暴露给用户：静强度
-│   ├── blisk-vibration\             # ★ 暴露给用户：振动（模态 / 坎贝尔 / FSM）
+blisk-suite\                          # ← 交付包根（zip 内固定这个名字）
+├── SKILL.md                          # ★ 顶层技能入口：触发条件与使用顺序
+├── AGENTS.md                         # 智能体操作约定：命令、路径、硬约束
+├── README.md                         # 本文件：布局、安装、运行、暴露方式
+├── PROGRESS.md                       # 进展记录：架构决策、实测数字、已知限制
+├── install_deps.py                   # Python 依赖安装/检查（一次性）
+├── start_viewer.py                   # 一键启动结果前端（后台）
+├── requirements.txt / VERSION
+├── skills\                           # 三个技能
+│   ├── blisk-strength\               # ★ 暴露给用户：静强度
+│   ├── blisk-vibration\              # ★ 暴露给用户：振动（模态 / 坎贝尔 / FSM）
 │   └── _internal\
-│       └── blisk-fe-core\           # ✗ 不暴露：共享内核（只被上面两个技能调用）
-├── env\ccx\bin\                     # CalculiX 2.23（ccx.exe + 9 个运行期 DLL，约 39 MB）
-└── samples\turbine_blisk.step       # 样例几何（32 叶涡轮叶盘，mm，10.7 MB）
-
-<工作区>\
-├── blisk-suite\                     # 本交付包（技能/内核/样例/求解器）
-├── blisk-viewer\                    # 独立结果展示前端（第 5 节）
-└── reports\                         # ★ 报告输出目录：与 blisk-suite 平级，不放进交付包
-    ├── strength\                    #   强度报告（md/docx/figs）
-    └── vibration\                   #   振动报告（md/docx/json/figs）
+│       └── blisk-fe-core\            # ✗ 不暴露：共享内核（只被上面两个技能调用）
+├── blisk-viewer\                     # 结果展示前端（零依赖，第 5 节）
+├── env\ccx\bin\                      # CalculiX 2.23（ccx.exe + 9 个运行期 DLL，约 39 MB）
+├── samples\turbine_blisk.step        # 样例几何（32 叶涡轮叶盘，mm，10.7 MB）
+├── reports\                          # ★ 建议的报告输出目录
+└── examples\reports\                 # 样例报告输出（参考）
 ```
+
+开发工作区也可以把 `blisk-viewer\` 放在本文件夹**平级**：
+内核定位（`fe_core.viewer`）与 `start_viewer.py` 都会自动找包内/平级两种布局。
 
 **报告不要写进技能目录**：技能只负责算和写文件，输出路径由 `--out/--out-docx/--json` 指定；
-仓库里的样例报告统一放在 `<工作区>\reports\`，技能目录内不保留任何运行产物。
+交付包里统一写到 `reports\`，技能目录内不保留任何运行产物。
 
-结果展示前端 `blisk-viewer\` 与本文件夹**平级**（布局 `<工作区>\{blisk-suite, blisk-viewer}`）：
-它不依赖本包的 Python 代码，技能只把网格/场量/图表数据 `POST /api/push` 给它，见第 5 节。
+结果展示前端 `blisk-viewer\` 不依赖本包的 Python 代码，技能只把网格/场量/图表数据
+`POST /api/push` 给它，见第 5 节。
 
 ## 1 三个技能的关系
 
@@ -47,7 +53,13 @@ blisk-fe-core（内部）  只"算"：STEP 导入 / gmsh 建扇区 / 周期配�
 ## 2 首装：只装 Python 库（一次性）
 
 ```powershell
-py -3.11 -m pip install -r skills\blisk-strength\requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+python install_deps.py          # 检查 + 安装（缺省清华源；--check 只检查）
+```
+
+等价的手工命令：
+
+```powershell
+py -3.11 -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
 - 计算必需：`numpy`、`scipy`（只用 `cKDTree`）、`gmsh >= 4.11`（官方 wheel 自带 OCC）
@@ -73,23 +85,26 @@ py -3.11 skills\blisk-vibration\scripts\run.py selftest             # 26 项，�
 
 ## 4 跑样例几何（`samples\turbine_blisk.step`）
 
+以下命令从**包根目录**执行，报告写到包内 `reports\`（开发工作区若报告在平级，
+把 `reports\` 换成 `..\reports\` 即可）。
+
 ```powershell
 # 强度：S1~S4（无温度场 → S5 跳过、结论封顶"降级使用"）
 # conv_lc 会再建一套 2 mm 网格做评定值的网格敏感性对照（报告多一张对照表，多约 3 min）
 py -3.11 skills\blisk-strength\scripts\run.py analyze ^
   --step samples\turbine_blisk.step --set lc=0.003 --set conv_lc=0.002 ^
-  --out ..\reports\strength\strength_turbine_blisk.md ^
-  --out-docx ..\reports\strength\strength_turbine_blisk.docx ^
-  --workdir ..\reports\_work\strength
+  --out reports\strength\strength_turbine_blisk.md ^
+  --out-docx reports\strength\strength_turbine_blisk.docx ^
+  --workdir reports\_work\strength
 
 # 振动：转速 0 / 15000 / 17250 r/min，节径 0..4（EO 为必填项，示例给 28 / 36 → 有效节径 4）
 py -3.11 skills\blisk-vibration\scripts\run.py analyze ^
   --step samples\turbine_blisk.step --set lc=0.003 ^
   --eo-up 28 --eo-down 36 --nd-max 4 ^
-  --out ..\reports\vibration\vibration_turbine_blisk.md ^
-  --out-docx ..\reports\vibration\vibration_turbine_blisk.docx ^
-  --json ..\reports\vibration\vibration_turbine_blisk.json ^
-  --workdir ..\reports\_work\vibration
+  --out reports\vibration\vibration_turbine_blisk.md ^
+  --out-docx reports\vibration\vibration_turbine_blisk.docx ^
+  --json reports\vibration\vibration_turbine_blisk.json ^
+  --workdir reports\_work\vibration
 ```
 
 - 给了 `--step` 就**用真实叶身实体**参与求解：几何从 STEP 实测（叶片数、轴孔/轮缘半径、厚度
@@ -98,19 +113,24 @@ py -3.11 skills\blisk-vibration\scripts\run.py analyze ^
 - 不给 `--step` 则退回参数化等厚扇区（叶身不建模，叶片拉力等效施加），用于快速量级估算。
 - 两份报告的实测数字、命令与耗时都记在 `PROGRESS.md` 第 4 节。
 
-## 5 结果展示（`..\blisk-viewer` 独立前端）
+## 5 结果展示（包内 `blisk-viewer`，零依赖）
 
 ```powershell
-# 1) 起前端：零依赖（标准库 HTTP 服务 + 静态页 + 手写 WebGL），先开页面再跑技能也行
-py -3.11 ..\blisk-viewer\server.py --port 8123 --open
+# 1) 起前端：后台启动 + 自动开浏览器，打印 URL 后返回
+py -3.11 start_viewer.py
 
-# 2) 跑技能时把中间/结果数据推给它；不写 --viewer 就只出报告
+# 也可前台运行（Ctrl+C 停止）或换端口
+py -3.11 start_viewer.py --foreground --port 8124
+
+# 2) 跑技能时把中间/结果数据推给它；技能缺省会**自动探测**本机 8123
 py -3.11 skills\blisk-strength\scripts\run.py analyze --step samples\turbine_blisk.step `
-  --set lc=0.003 --set conv_lc=0.002 --out-docx ..\reports\strength\strength_turbine_blisk.docx `
+  --set lc=0.003 --set conv_lc=0.002 --out-docx reports\strength\strength_turbine_blisk.docx `
   --viewer http://127.0.0.1:8123
 ```
 
-- 技能侧只有 `fe_core\viewer.py` 里的一个 `push()`（`urllib` POST，4 s 超时）；前端没起时
+- **前端零依赖**：标准库 HTTP 服务 + 静态页 + 手写 WebGL，不需要 node/npm/three.js。
+- 技能侧只有 `fe_core\viewer.py` 里的一个 `push()`（`urllib` POST，4 s 超时）；
+  不写 `--viewer` 时先探测 `http://127.0.0.1:8123/api/health`，前端没起就跳过；
   **静默落盘**到 `blisk-viewer\data\state_<工程>.json`，完全不影响求解与报告。
 - 前端也不读技能代码，只轮询 `/api/rev` + 拉 `/api/state`；两边唯一的耦合是 JSON 契约
   （见 `blisk-viewer\README.md`），可以各自单独启动、单独使用。
@@ -120,13 +140,15 @@ py -3.11 skills\blisk-strength\scripts\run.py analyze --step samples\turbine_bli
 - 报告插图同源：`--figs` 缺省写到 `<报告目录>\figs\`，Word 用"图片格式"样式 + SEQ 图题 +
   REF 交叉引用（图号与页眉图形 id 不撞号）；`--no-figs` 关插图，`--no-dump` 关落盘。
 
-## 6 把两个技能"暴露"给 Trae（内核不暴露）
+## 6 在智能体软件里使用 / 暴露给 Trae（内核不暴露）
 
-技能目录必须出现在 `<用户>\.trae-cn\skills\` 下才会进技能列表。用 NTFS 目录联接可以
-**不复制文件**地暴露，改本包内代码即时生效（删掉联接即可撤销）：
+- **直接把整个解压目录交给智能体软件**（WorkBuddy 等）：先读 `SKILL.md` + `AGENTS.md`，
+  按里面的 3 条命令走即可；不需要 node，也不需要把技能摊到某个目录。
+- Trae 的技能列表要求技能目录出现在 `<用户>\.trae-cn\skills\` 下。用 NTFS 目录联接可以
+  **不复制文件**地暴露，改本包内代码即时生效（删掉联接即可撤销）：
 
 ```powershell
-$suite = "C:\Users\Administrator\Desktop\my\wl_agent2\blisk-suite"
+$suite = "<解压目录>\blisk-suite"
 $dst   = "$env:USERPROFILE\.trae-cn\skills"
 New-Item -ItemType Directory -Force -Path $dst | Out-Null
 New-Item -ItemType Junction -Path "$dst\blisk-strength"  -Target "$suite\skills\blisk-strength"  | Out-Null
@@ -161,3 +183,20 @@ New-Item -ItemType Junction -Path "$dst\blisk-vibration" -Target "$suite\skills\
    加 `--set conv_lc=0.002` 就会自动生成这张对照表。
 3. **无温度场即降级**：没给 `--temp-bore/--temp-rim` 时热应力未评估，强度结论封顶"降级使用"。
 4. **振动激励阶次必须用户给定**（`--eo-up` / `--eo-down`），不按"叶片数 ± 1"估算；缺省直接阻断。
+
+## 9 重新打包（维护者）
+
+在开发仓库根执行（构建脚本不在交付包内）：
+
+```powershell
+python tools\build_package.py                 # → dist\blisk-suite-<VERSION>.zip
+python tools\build_package.py --verify        # 构建 + 解压验证（前端/内核/快速自检）
+python tools\build_package.py --repro         # 连续构建两次并比对 SHA256
+```
+
+- 打包内容 = 本文件夹（`blisk-suite\`）+ 平级的 `blisk-viewer\` + `reports\` 样例（→ `examples\reports\`）；
+  自动排除 `__pycache__`、`*.pyc`、`*.log`、`_selftest\`、`blisk-viewer\data\`、`reports\_work\` 等运行产物。
+- zip 内固定根目录名 `blisk-suite\`；条目按路径排序、时间戳固定、压缩级别固定，
+  同一份源码重复构建得到**相同的 zip**（同一工具链内）。
+- 版本号来自 `blisk-suite\VERSION`，也可 `--version 1.0.1` 覆盖；包内 `manifest.json`
+  记录版本、文件数与逐文件 SHA256。

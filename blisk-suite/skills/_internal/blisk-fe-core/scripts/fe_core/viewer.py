@@ -169,9 +169,51 @@ def push(url: str, payload: dict, dump_dir: str = None, timeout: float = 4.0) ->
 
 
 def default_dump_dir() -> str:
-    """技能包相对定位前端数据目录（找不到就退回 `<包>/viewer_data`）。"""
-    here = os.path.dirname(os.path.abspath(__file__))
-    # .../skills/_internal/blisk-fe-core/scripts/fe_core → 上 4 级 = 包根
-    root = os.path.abspath(os.path.join(here, "..", "..", "..", ".."))
-    cand = os.path.join(os.path.dirname(root), "blisk-viewer", "data")
-    return cand if os.path.isdir(os.path.dirname(cand)) else os.path.join(root, "viewer_data")
+    """相对定位前端数据目录：先找包内 `blisk-viewer/data`，再找工作区同级。
+
+    交付包布局：`<包>/skills/_internal/blisk-fe-core/scripts/fe_core` → `<包>/blisk-viewer/data`；
+    开发布局：`<工作区>/blisk-suite/skills/...` + `<工作区>/blisk-viewer/data`。
+    两处都没有就退回包根下的 `viewer_data/`。
+    """
+    here = os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
+    anc = []
+    p = here
+    for _ in range(6):
+        p = os.path.dirname(p)
+        anc.append(p)
+    # anc = [scripts, blisk-fe-core, _internal, skills, 包根, 工作区]
+    for a in anc:
+        cand = os.path.join(a, "blisk-viewer", "data")
+        if os.path.isdir(os.path.dirname(cand)):
+            return cand
+    pkg = anc[4] if len(anc) > 4 else anc[-1]
+    return os.path.join(pkg, "viewer_data")
+
+
+def probe(url: str, timeout: float = 0.6) -> bool:
+    """探测前端是否存活（只打一次 `/api/health`，失败不抛）。"""
+    if not url:
+        return False
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/health", timeout=timeout) as resp:
+            return 200 <= resp.status < 300
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def resolve_url(explicit: str = None, timeout: float = 0.6) -> str:
+    """定位可用的前端 URL：显式参数 → 环境变量 `BLISK_VIEWER` → 本机自动探测。
+
+    显式值或环境变量写 `auto` 时跳过直接使用，改为自动探测。
+    自动探测只打 `127.0.0.1`（端口取 `BLISK_VIEWER_PORT`，缺省 8123），
+    没起前端就返回空串，调用方照常落盘、不影响求解与报告。
+    """
+    for url in (explicit, os.environ.get("BLISK_VIEWER")):
+        if url and url.strip() and url.strip().lower() != "auto":
+            return url.strip()
+    try:
+        port = int(os.environ.get("BLISK_VIEWER_PORT") or 8123)
+    except ValueError:
+        port = 8123
+    url = "http://127.0.0.1:%d" % port
+    return url if probe(url, timeout=timeout) else ""
